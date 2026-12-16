@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mug Master</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">$</span>
+    <h1>Mug Master</h1>
+    <span class="version" id="appVersion"></span>
+  </div>
+  <div class="sync">
+    <span class="whoami" id="whoami">No API key set</span>
+    <span class="last-sync" id="lastSync"></span>
+    <button class="btn primary" id="syncBtn">Sync</button>
+  </div>
+</header>
+
+<div class="statusbar hidden" id="statusbar">
+  <div class="status-text" id="statusText"></div>
+  <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+</div>
+
+<nav class="tabs" id="mainTabs">
+  <button class="tab active" data-tab="reports">Mugging Reports</button>
+  <button class="tab" data-tab="companies" disabled title="Coming soon">Companies <em>soon</em></button>
+  <button class="tab" data-tab="market" disabled title="Coming soon">Item Market <em>soon</em></button>
+  <button class="tab right" data-tab="settings">Settings</button>
+</nav>
+
+<main>
+  <!-- ===================== REPORTS ===================== -->
+  <section class="panel active" id="tab-reports">
+    <div class="subtabs" id="dirTabs">
+      <button class="subtab active" data-dir="out">Who I've mugged</button>
+      <button class="subtab" data-dir="in">Who mugged me</button>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+    <div class="coverage hidden" id="coverage"></div>
+
+    <div class="toolbar">
+      <div class="seg" id="viewSeg">
+        <button class="active" data-view="players">By player</button>
+        <button data-view="mugs">Every mug</button>
+      </div>
+      <div class="seg" id="rangeSeg">
+        <button data-range="1">24h</button>
+        <button data-range="7">7d</button>
+        <button data-range="30">30d</button>
+        <button data-range="90">90d</button>
+        <button class="active" data-range="0">All</button>
+      </div>
+      <input type="search" id="search" placeholder="Filter by name, ID or faction">
+    </div>
+
+    <div class="table-wrap">
+      <table id="reportTable">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty hidden" id="emptyMsg"></div>
+    </div>
+    <p class="footnote" id="pendingNote"></p>
+  </section>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <section class="panel" id="tab-settings">
+    <div class="card">
+      <h2>Torn API key</h2>
+      <p class="hint">Use a key with <strong>Limited</strong> access or higher, because the attack history needs it.
+        The key is stored only in this browser and is only ever sent to api.torn.com.</p>
+      <div class="row">
+        <input type="password" id="apiKey" placeholder="Paste your API key" autocomplete="off" spellcheck="false">
+        <button class="btn" id="toggleKey">Show</button>
+        <button class="btn primary" id="saveKey">Save &amp; check</button>
+      </div>
+      <p class="hint" id="keyResult"></p>
+    </div>
+
+    <div class="card">
+      <h2>Request speed</h2>
+      <p class="hint">Torn allows 100 API calls a minute per player, shared between every tool using your keys.
+        Keep this lower if you run other scripts at the same time.</p>
+      <div class="row">
+        <input type="range" id="rateLimit" min="10" max="90" step="5">
+        <span class="rate-val" id="rateVal"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>History</h2>
+      <p class="hint" id="historyInfo"></p>
+      <div class="row wrap">
+        <button class="btn" id="backfillBtn">Fetch older history</button>
+        <button class="btn" id="amountsBtn">Look up missing mug amounts</button>
+        <button class="btn" id="exportBtn">Export backup</button>
+        <label class="btn" for="importFile">Import backup</label>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <button class="btn danger" id="clearBtn">Clear all data</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
+
+<script src="js/db.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
