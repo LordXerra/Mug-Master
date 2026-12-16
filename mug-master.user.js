@@ -1,0 +1,481 @@
+// ==UserScript==
+// @name         Mug Master
+// @namespace    https://lordxerra.github.io/Mug-Master/
+// @version      0.2
+// @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
+// @author       Xerra
+// @match        https://www.torn.com/profiles.php*
+// @match        https://lordxerra.github.io/Mug-Master/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        unsafeWindow
+// @connect      api.torn.com
+// @run-at       document-idle
+// @updateURL    https://lordxerra.github.io/Mug-Master/mug-master.user.js
+// @downloadURL  https://lordxerra.github.io/Mug-Master/mug-master.user.js
+// ==/UserScript==
+
+/* The script only reads the Torn API with your own key and shows the results.
+ * It never clicks, attacks or acts for you. */
+(function () {
+  'use strict';
+
+  const VERSION = '0.2';
+  const API = 'https://api.torn.com/v2';
+  const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
+  const SYNC_EVERY_SECS = 300;          // check for new attacks at most every 5 minutes
+  const BACKFILL_PAGES_PER_VISIT = 10;  // older history is fetched a little at a time
+  const AMOUNTS_PER_VISIT = 5;          // mug amounts looked up per profile view
+
+  const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  const now = () => Math.floor(Date.now() / 1000);
+
+  /* ---------------- storage ----------------
+   * mm_mugs: { attackId: [endedTs, 'o'|'i', otherPlayerId, amount|null, logCode] }
+   *   'o' = you mugged them, 'i' = they mugged you. Amount null = not read yet. */
+  const store = {
+    get: (k, d) => GM_getValue(k, d),
+    set: (k, v) => GM_setValue(k, v),
+  };
+
+  /* ---------------- formatting ---------------- */
+  const money = n => '$' + Math.round(n).toLocaleString('en-GB');
+  function compact(n) {
+    if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'b';
+    if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'm';
+    if (n >= 1e4) return '$' + (n / 1e3).toFixed(1) + 'k';
+    return money(n);
+  }
+  function ago(ts) {
+    const s = Math.max(0, now() - ts);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    if (s < 86400 * 60) return Math.floor(s / 86400) + 'd ago';
+    return Math.floor(s / 86400 / 30) + 'mo ago';
+  }
+  function countdown(until) {
+    let s = Math.max(0, until - now());
+    const h = Math.floor(s / 3600); s %= 3600;
+    const m = Math.floor(s / 60); s %= 60;
+    return (h ? h + 'h ' : '') + String(m).padStart(h ? 2 : 1, '0') + 'm ' + String(s).padStart(2, '0') + 's';
+  }
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------------- API (throttled) ---------------- */
+  let lastCall = 0;
+  let queue = Promise.resolve();
+  function api(path, params) {
+    const run = async () => {
+      const gap = Math.ceil(60000 / store.get('mm_rate', 60));
+      const wait = lastCall + gap - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      lastCall = Date.now();
+      const key = store.get('mm_key', '');
+      if (!key) throw Object.assign(new Error('No API key set'), { code: 2 });
+      const url = new URL(API + path);
+      Object.entries(params || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) url.searchParams.set(k, v); });
+      url.searchParams.set('comment', 'MugMaster');
+      url.searchParams.set('key', key);
+      const res = await fetch(url.toString());
+      const data = await res.json();
+      if (data && data.error) throw Object.assign(new Error(data.error.error), { code: data.error.code });
+      return data;
+    };
+    const p = queue.then(run, run);
+    queue = p.catch(() => {});
+    return p;
+  }
+
+  /* ---------------- mug history sync ---------------- */
+  function recordFrom(a, meId) {
+    if (a.result !== 'Mugged') return null;
+    if (a.attacker && a.attacker.id === meId) return [a.ended, 'o', a.defender ? a.defender.id : null, null, a.code];
+    if (a.defender && a.defender.id === meId) return [a.ended, 'i', a.attacker ? a.attacker.id : null, null, a.code];
+    return null;
+  }
+
+  async function ensureMe() {
+    let me = store.get('mm_me', null);
+    if (!me) {
+      const d = await api('/user/basic');
+      me = { id: d.profile.id, name: d.profile.name };
+      store.set('mm_me', me);
+    }
+    return me;
+  }
+
+  /* New attacks since the last check, then a few pages of older history if it isn't all here yet. */
+  async function syncAttacks() {
+    const state = store.get('mm_sync', { last: 0, oldest: null, newest: 0, complete: false });
+    if (now() - state.last < SYNC_EVERY_SECS) return false;
+    const me = await ensureMe();
+    const mugs = store.get('mm_mugs', {});
+    const seenAny = new Set(store.get('mm_seen', []));   // attack ids already processed (non-mugs too)
+    let changed = false;
+    // newest attack time already covered, from either our own sync or the page bridge
+    const newestKnown = Math.max(state.newest || 0, ...Object.values(mugs).map(r => r[0]), 0);
+    let newestSeen = newestKnown;
+
+    const walk = async (to, stopOnKnown, maxPages) => {
+      let pages = 0, oldest = null;
+      while (pages < maxPages) {
+        const d = await api('/user/attacks', { limit: 100, sort: 'DESC', to, timestamp: now() });
+        const rows = d.attacks || [];
+        pages++;
+        if (!rows.length) return { done: true, oldest };
+        let fresh = 0, hitKnown = false;
+        for (const a of rows) {
+          newestSeen = Math.max(newestSeen, a.ended);
+          if (seenAny.has(a.id) || mugs[a.id]) { hitKnown = true; continue; }
+          seenAny.add(a.id); fresh++;
+          const r = recordFrom(a, me.id);
+          if (r) { mugs[a.id] = r; changed = true; }
+        }
+        const t = Math.min(...rows.map(a => Math.min(a.started, a.ended)));
+        oldest = oldest === null ? t : Math.min(oldest, t);
+        if (stopOnKnown && (hitKnown || t <= newestKnown)) return { done: false, oldest };
+        to = (!fresh || (to !== undefined && t >= to)) ? Math.min(t, to ?? t) - 1 : t;
+      }
+      return { done: false, oldest, to };
+    };
+
+    // 1. newest attacks down to ones already known
+    const hasHistory = Object.keys(mugs).length > 0 || state.oldest !== null;
+    const top = await walk(undefined, hasHistory, hasHistory ? 50 : BACKFILL_PAGES_PER_VISIT);
+    if (!hasHistory && top.oldest !== null) state.oldest = top.oldest;
+    if (!hasHistory && top.done) state.complete = true;
+
+    // 2. a slice of older history
+    if (!state.complete && hasHistory && state.oldest !== null) {
+      const back = await walk(state.oldest, false, BACKFILL_PAGES_PER_VISIT);
+      if (back.oldest !== null) state.oldest = Math.min(state.oldest, back.oldest);
+      if (back.done) state.complete = true;
+    }
+
+    state.last = now();
+    state.newest = newestSeen;
+    store.set('mm_sync', state);
+    store.set('mm_mugs', mugs);
+    // keep the processed-id list bounded: ids older than the stored history don't matter
+    store.set('mm_seen', [...seenAny].slice(-5000));
+    return changed;
+  }
+
+  function parseMugAmount(d) {
+    for (const e of (d.attacklog && d.attacklog.log) || []) {
+      const text = (e.text || '').replace(/<[^>]*>/g, '');
+      if (e.action === 'mug' || /mugged/i.test(text)) {
+        const m = text.match(/\$\s?([\d,]+)/);
+        return m ? parseInt(m[1].replace(/,/g, ''), 10) : 0;
+      }
+    }
+    return -1;   // log readable but no mug line: mark so we don't keep retrying
+  }
+
+  /* Read the amounts of this player's newest un-read mugs. */
+  async function fillAmounts(playerId) {
+    const mugs = store.get('mm_mugs', {});
+    const todo = Object.entries(mugs)
+      .filter(([, r]) => r[2] === playerId && r[3] === null)
+      .sort((a, b) => b[1][0] - a[1][0])
+      .slice(0, AMOUNTS_PER_VISIT);
+    for (const [id, r] of todo) {
+      try { r[3] = parseMugAmount(await api('/torn/attacklog', { log: r[4], sort: 'DESC' })); }
+      catch (e) { if (e.code === 2 || e.code === 5) break; r[3] = -1; }
+      const latest = store.get('mm_mugs', {});    // re-read so other tabs' changes aren't lost
+      if (latest[id]) { latest[id][3] = r[3]; store.set('mm_mugs', latest); }
+    }
+    return todo.length;
+  }
+
+  function historyWith(playerId) {
+    const mugs = store.get('mm_mugs', {});
+    const out = { n: 0, total: 0, best: 0, last: 0, unread: 0 };
+    const inn = { n: 0, total: 0, best: 0, last: 0, unread: 0 };
+    for (const r of Object.values(mugs)) {
+      if (r[2] !== playerId) continue;
+      const g = r[1] === 'o' ? out : inn;
+      g.n++;
+      g.last = Math.max(g.last, r[0]);
+      if (r[3] === null || r[3] < 0) g.unread++;
+      else { g.total += r[3]; g.best = Math.max(g.best, r[3]); }
+    }
+    return { out, inn };
+  }
+
+  /* ---------------- player lookup ---------------- */
+  async function lookup(id, force) {
+    const cache = store.get('mm_pcache', {});
+    const c = cache[id];
+    if (!force && c && now() - c.t < PROFILE_CACHE_SECS) return c.d;
+    let d;
+    try {
+      d = await api('/user', { id, selections: 'profile,job,icons', timestamp: now() });
+    } catch (e) {
+      if (e.code === 2 || e.code === 5) throw e;
+      // fall back to separate calls if the combined one is refused
+      const [p, j, i] = await Promise.all([api(`/user/${id}/profile`), api(`/user/${id}/job`), api(`/user/${id}/icons`)]);
+      d = Object.assign({}, p, j, i);
+    }
+    // keep the cache small: newest 50 players
+    cache[id] = { t: now(), d };
+    const keys = Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t);
+    keys.slice(50).forEach(k => delete cache[k]);
+    store.set('mm_pcache', cache);
+    return d;
+  }
+
+  /* ---------------- panel ---------------- */
+  const CSS = `
+  #mm-panel { background:#1c1f23; color:#e4e6e9; border:1px solid #333a42; border-left:3px solid #6fbf4a; border-radius:6px;
+    margin:0 0 10px; padding:10px 12px; font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
+  #mm-panel.mm-float { position:fixed; right:16px; bottom:16px; width:340px; z-index:99999; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  #mm-panel .mm-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  #mm-panel .mm-logo { width:20px; height:20px; border-radius:50%; background:#6fbf4a; color:#0d1a07; font-weight:800;
+    display:grid; place-items:center; font-size:12px; }
+  #mm-panel .mm-title { font-weight:700; }
+  #mm-panel .mm-sub { color:#8b929b; font-size:11px; }
+  #mm-panel .mm-btns { margin-left:auto; display:flex; gap:6px; }
+  #mm-panel button, #mm-panel a.mm-btn { background:#2a2f35; color:#e4e6e9; border:1px solid #3a414a; border-radius:4px;
+    padding:3px 9px; font:inherit; font-size:12px; cursor:pointer; text-decoration:none; }
+  #mm-panel a.mm-btn.mm-attack { background:#6fbf4a; color:#0d1a07; border-color:#6fbf4a; font-weight:700; }
+  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px 14px; }
+  #mm-panel .mm-cell .mm-l { color:#8b929b; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+  #mm-panel .mm-cell .mm-v { font-weight:600; }
+  #mm-panel .mm-good { color:#6fbf4a; } #mm-panel .mm-bad { color:#e0574f; } #mm-panel .mm-warn { color:#e0a94f; }
+  #mm-panel .mm-dim { color:#8b929b; font-weight:400; }
+  #mm-panel .mm-hist { margin-top:8px; padding-top:8px; border-top:1px solid #2e333a; display:grid; gap:3px; }
+  #mm-panel .mm-msg { color:#8b929b; }
+  #mm-panel .mm-err { color:#e0574f; }
+  `;
+
+  function addCss() {
+    if (document.getElementById('mm-css')) return;
+    const s = document.createElement('style');
+    s.id = 'mm-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  function waitFor(selectors, ms) {
+    return new Promise(resolve => {
+      const find = () => selectors.map(s => document.querySelector(s)).find(Boolean);
+      const hit = find();
+      if (hit) return resolve(hit);
+      const obs = new MutationObserver(() => { const h = find(); if (h) { obs.disconnect(); resolve(h); } });
+      obs.observe(document.body, { childList: true, subtree: true });
+      setTimeout(() => { obs.disconnect(); resolve(null); }, ms);
+    });
+  }
+
+  async function mountPanel() {
+    addCss();
+    let panel = document.getElementById('mm-panel');
+    if (panel) return panel;
+    panel = document.createElement('div');
+    panel.id = 'mm-panel';
+    const anchor = await waitFor(['.profile-wrapper', '#profileroot', '.content-wrapper .content-title'], 8000);
+    if (anchor && anchor.parentNode) {
+      if (anchor.matches('.content-title')) anchor.after(panel);
+      else anchor.parentNode.insertBefore(panel, anchor);
+    } else {
+      panel.classList.add('mm-float');
+      document.body.appendChild(panel);
+    }
+    return panel;
+  }
+
+  function stars(n) {
+    // Torn company ratings run 0-10 stars
+    return `<span class="mm-warn">${'★'.repeat(Math.max(0, Math.min(10, n)))}</span><span class="mm-dim">${'★'.repeat(Math.max(0, 10 - n))}</span>`;
+  }
+
+  let ticker = null;
+
+  function render(panel, id, d, note) {
+    const p = d.profile || {};
+    const job = d.job;
+    const icons = d.icons || [];
+    const bazaarIcon = icons.find(i => /bazaar/i.test(i.title || ''));
+    const domBazaar = !!document.querySelector('[class*="profile"] [title*="Bazaar" i], [class*="profile"] [aria-label*="Bazaar" i]');
+    const bazaarOpen = !!bazaarIcon || domBazaar;
+
+    const st = p.status || {};
+    const stateCls = st.state === 'Okay' ? 'mm-good' : (st.state === 'Hospital' || st.state === 'Jail' || st.state === 'Federal') ? 'mm-bad' : 'mm-warn';
+    const stateTxt = (st.state === 'Hospital' || st.state === 'Jail') && st.until
+      ? `${esc(st.state)} <span class="mm-dim" data-until="${st.until}">${countdown(st.until)}</span>`
+      : esc(st.description || st.state || '?');
+
+    const la = p.last_action || {};
+    const laCls = la.status === 'Online' ? 'mm-good' : la.status === 'Idle' ? 'mm-warn' : 'mm-dim';
+
+    let jobTxt = '<span class="mm-dim">None</span>';
+    if (job && job.type === 'company') {
+      jobTxt = `${esc(job.name)} ${stars(job.rating)}<br><span class="mm-dim">${esc(job.position)} · ${job.days_in_company}d in company</span>`;
+    } else if (job && job.type === 'job') {
+      jobTxt = `${esc(job.name)} <span class="mm-dim">· ${esc(job.position)}</span>`;
+    }
+
+    const h = historyWith(id);
+    const line = (g, verb, cls) => g.n
+      ? `<div>${verb} <b>${g.n}×</b> · total <b class="${cls}">${compact(g.total)}</b> · best ${compact(g.best)} · last ${ago(g.last)}` +
+        (g.unread ? ` <span class="mm-dim">(${g.unread} amount${g.unread === 1 ? '' : 's'} not read)</span>` : '') + `</div>`
+      : '';
+    const hist = line(h.out, 'You mugged them', 'mm-good') + line(h.inn, '<span class="mm-bad">They mugged you</span>', 'mm-bad')
+      || `<div class="mm-msg">No mugs either way in your stored history.</div>`;
+
+    panel.innerHTML = `
+      <div class="mm-head">
+        <span class="mm-logo">$</span>
+        <div><div class="mm-title">${esc(p.name || 'Player')} <span class="mm-dim">[${id}]</span></div>
+          <div class="mm-sub">Mug Master V${VERSION}${note ? ' · ' + esc(note) : ''}</div></div>
+        <div class="mm-btns">
+          <a class="mm-btn mm-attack" href="https://www.torn.com/loader.php?sid=attack&user2ID=${id}">Attack</a>
+          <button data-mm="refresh" title="Look this player up again">↻</button>
+          <button data-mm="settings" title="API key and speed">⚙</button>
+        </div>
+      </div>
+      <div class="mm-grid">
+        <div class="mm-cell"><div class="mm-l">Status</div><div class="mm-v ${stateCls}">${stateTxt}</div></div>
+        <div class="mm-cell"><div class="mm-l">Last online</div><div class="mm-v ${laCls}">${esc(la.status || '?')} <span class="mm-dim">${esc(la.relative || '')}</span></div></div>
+        <div class="mm-cell"><div class="mm-l">Level</div><div class="mm-v">${p.level ?? '?'}</div></div>
+        <div class="mm-cell"><div class="mm-l">Bazaar</div><div class="mm-v ${bazaarOpen ? 'mm-good' : 'mm-dim'}">${bazaarOpen ? 'Open' : 'Closed'}</div></div>
+        <div class="mm-cell" style="grid-column:1/-1"><div class="mm-l">Job</div><div class="mm-v">${jobTxt}</div></div>
+      </div>
+      <div class="mm-hist">${hist}</div>`;
+
+    clearInterval(ticker);
+    ticker = setInterval(() => {
+      panel.querySelectorAll('[data-until]').forEach(el => { el.textContent = countdown(+el.dataset.until); });
+    }, 1000);
+  }
+
+  function message(panel, html, isErr) {
+    addCss();
+    panel.innerHTML = `<div class="mm-head"><span class="mm-logo">$</span><div class="mm-title">Mug Master</div>
+      <div class="mm-btns"><button data-mm="settings" title="API key and speed">⚙</button></div></div>
+      <div class="${isErr ? 'mm-err' : 'mm-msg'}">${html}</div>`;
+  }
+
+  function askKey() {
+    const cur = store.get('mm_key', '');
+    const k = prompt('Mug Master: paste your Torn API key (Limited access or higher).\nIt is stored only in Tampermonkey and only sent to api.torn.com.', cur);
+    if (k === null) return false;
+    const key = k.trim();
+    if (key && !/^[A-Za-z0-9]{16}$/.test(key)) { alert('A Torn API key is 16 letters and numbers.'); return false; }
+    store.set('mm_key', key);
+    store.set('mm_me', null);
+    return true;
+  }
+
+  function askRate() {
+    const r = prompt('Mug Master: most API calls per minute this script may use (10-90).\nTorn allows 100 a minute across all your tools.', store.get('mm_rate', 60));
+    if (r === null) return;
+    const n = Math.max(10, Math.min(90, parseInt(r, 10) || 60));
+    store.set('mm_rate', n);
+  }
+
+  /* ---------------- profile page ---------------- */
+  async function profilePage() {
+    const id = parseInt(new URLSearchParams(location.search).get('XID'), 10);
+    if (!id) return;
+    const panel = await mountPanel();
+
+    const show = async (force) => {
+      if (!store.get('mm_key', '')) {
+        message(panel, 'Click ⚙ to add your Torn API key. If you use the Mug Master page, opening it once copies your key and mug history across automatically.');
+        return;
+      }
+      try {
+        const d = await lookup(id, force);
+        render(panel, id, d, 'checking history…');
+        // background: new attacks, then this player's missing amounts
+        let note = '';
+        try {
+          await syncAttacks();
+          await fillAmounts(id);
+        } catch (e) { note = 'history: ' + e.message; }
+        render(panel, id, d, note);
+      } catch (e) {
+        message(panel, e.code === 2 ? 'Your API key was rejected. Click ⚙ to change it.'
+          : e.code === 5 ? 'Too many API calls right now. Try ↻ in a moment.'
+          : 'Lookup failed: ' + esc(e.message), true);
+      }
+    };
+
+    panel.addEventListener('click', e => {
+      const b = e.target.closest('[data-mm]'); if (!b) return;
+      if (b.dataset.mm === 'refresh') show(true);
+      if (b.dataset.mm === 'settings') {
+        if (askKey()) show(true);
+      }
+    });
+    show(false);
+  }
+
+  /* ---------------- bridge: Mug Master page -> script ----------------
+   * When you open the Mug Master page, copy its mug history (with amounts)
+   * and, if the script has none, its API key. */
+  function readPageDb() {
+    return new Promise(resolve => {
+      const req = W.indexedDB.open('mugmaster');
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('attacks')) { db.close(); return resolve(null); }
+        const r = db.transaction('attacks', 'readonly').objectStore('attacks').getAll();
+        r.onsuccess = () => { db.close(); resolve(r.result); };
+        r.onerror = () => { db.close(); resolve(null); };
+      };
+    });
+  }
+
+  async function bridgePage() {
+    const ls = W.localStorage;
+    let pageMe = null, pageKey = '';
+    try { pageMe = JSON.parse(ls.getItem('mm.me')); pageKey = JSON.parse(ls.getItem('mm.apiKey') || '""'); } catch (e) { /* page not set up */ }
+    if (!pageMe) return;
+    if (!store.get('mm_key', '') && pageKey) { store.set('mm_key', pageKey); }
+    const scriptMe = store.get('mm_me', null);
+    if (scriptMe && scriptMe.id !== pageMe.id) return;     // different player: leave both alone
+    store.set('mm_me', { id: pageMe.id, name: pageMe.name });
+
+    const rows = await readPageDb();
+    if (!rows || !rows.length) return;
+    const mugs = store.get('mm_mugs', {});
+    let added = 0, amounts = 0;
+    let oldest = null;
+    for (const a of rows) {
+      oldest = oldest === null ? a.started : Math.min(oldest, a.started);
+      const r = recordFrom(a, pageMe.id);
+      if (!r) continue;
+      if (a.amountState === 'done') r[3] = a.amount;
+      else if (a.amountState === 'failed') r[3] = -1;
+      const cur = mugs[a.id];
+      if (!cur) { mugs[a.id] = r; added++; if (r[3] !== null) amounts++; }
+      else if (cur[3] === null && r[3] !== null) { cur[3] = r[3]; amounts++; }
+    }
+    store.set('mm_mugs', mugs);
+    const state = store.get('mm_sync', { last: 0, oldest: null, newest: 0, complete: false });
+    if (oldest !== null) state.oldest = state.oldest === null ? oldest : Math.min(state.oldest, oldest);
+    // the page walks the full history, so if it says it's complete, so are we
+    if (JSON.parse(ls.getItem('mm.historyComplete3') || 'false')) state.complete = true;
+    store.set('mm_sync', state);
+
+    if (added || amounts) {
+      const t = document.createElement('div');
+      t.textContent = `Mug Master userscript: copied ${added.toLocaleString('en-GB')} mugs and ${amounts.toLocaleString('en-GB')} amounts for use on Torn.`;
+      t.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1b2618;color:#e4e6e9;border:1px solid #3f6e2a;padding:8px 14px;border-radius:6px;font:13px sans-serif;z-index:9999';
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 5000);
+    }
+  }
+
+  /* ---------------- start ---------------- */
+  GM_registerMenuCommand('Set API key', () => { askKey(); });
+  GM_registerMenuCommand('Set API calls per minute', askRate);
+
+  if (location.hostname === 'lordxerra.github.io') bridgePage();
+  else profilePage();
+})();
