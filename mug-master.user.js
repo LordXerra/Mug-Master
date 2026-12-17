@@ -1,16 +1,18 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.14
-// @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
+// @version      0.15
+// @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
+// @match        https://www.torn.com/page.php?sid=russianRoulette*
 // @match        https://lordxerra.github.io/Mug-Master/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @grant        unsafeWindow
 // @connect      api.torn.com
+// @connect      ffscouter.com
 // @run-at       document-idle
 // @updateURL    https://lordxerra.github.io/Mug-Master/mug-master.user.js
 // @downloadURL  https://lordxerra.github.io/Mug-Master/mug-master.user.js
@@ -21,7 +23,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.14';
+  const VERSION = '0.15';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -488,6 +490,169 @@
     apply();
   }
 
+  /* ---------------- FF Scouter ----------------
+   * Fair fight estimates for many players in one call, cached an hour.
+   * Uses the FF Scouter key from the Mug Master page if set, otherwise your main key. */
+  async function ffFor(ids) {
+    const cache = store.get('mm_ffcache', {});
+    const todo = ids.filter(id => !cache[id] || now() - cache[id].t > 3600);
+    if (todo.length) {
+      const key = store.get('mm_ffkey', '') || store.get('mm_key', '');
+      try {
+        const res = await fetch(`https://ffscouter.com/api/v1/get-stats?key=${encodeURIComponent(key)}&targets=${todo.slice(0, 205).join(',')}`);
+        const data = await res.json();
+        const got = {};
+        if (Array.isArray(data)) data.forEach(r => { got[r.player_id] = r; });
+        todo.forEach(id => { cache[id] = { t: now(), f: got[id] && got[id].fair_fight != null ? { ff: got[id].fair_fight, bs: got[id].bs_estimate_human } : null }; });
+        const keys = Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t);
+        keys.slice(500).forEach(k => delete cache[k]);
+        store.set('mm_ffcache', cache);
+      } catch (e) { /* FF is a nice-to-have: carry on without it */ }
+    }
+    const out = {};
+    ids.forEach(id => { out[id] = cache[id] ? cache[id].f : null; });
+    return out;
+  }
+
+  /* ---------------- Russian Roulette lobby ----------------
+   * Adds a line under each waiting game: FF, level, status, last online,
+   * life, net worth and your mug history with whoever started it. */
+  const RR_CSS = `
+  .mm-rr { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin-top:3px;
+    font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; color:#c9ced4; }
+  .mm-rr .mm-ff { font-weight:800; padding:0 5px; border-radius:3px; color:#111; }
+  .mm-rr .mm-ff.e { background:#6fbf4a; } .mm-rr .mm-ff.m { background:#e0a94f; } .mm-rr .mm-ff.h { background:#e0574f; }
+  .mm-rr .mm-ff.n { background:#4a5058; color:#c9ced4; }
+  .mm-rr .mm-good { color:#6fbf4a; } .mm-rr .mm-bad { color:#e0574f; } .mm-rr .mm-warn { color:#e0a94f; } .mm-rr .mm-dim { color:#8b929b; }
+  .mm-rr b { color:#e4e6e9; }
+  .mm-rr-big { box-shadow: inset 3px 0 0 #6fbf4a; }
+  `;
+
+  /* The lobby row for a profile link: the largest ancestor that holds only this one player and a bet. */
+  function rrRowOf(a) {
+    let row = null;
+    for (let el = a.parentElement, i = 0; el && el !== document.body && i < 10; el = el.parentElement, i++) {
+      if (el.querySelectorAll('a[href*="profiles.php?XID="]').length > 1) break;
+      if (/\$\s?[\d,]{3,}/.test(el.textContent)) row = el;
+    }
+    return row;
+  }
+  function rrBet(row) {
+    const m = row.textContent.match(/\$\s?([\d,]{3,})/);
+    return m ? parseInt(m[1].replace(/,/g, ''), 10) : 0;
+  }
+  /* Where the info line goes: the status cell ("Waiting for an opponent…") if it can be found, otherwise under the name. */
+  function rrSpot(row, a) {
+    const cells = [...row.querySelectorAll('*')].filter(el =>
+      /waiting|opponent|in progress|playing/i.test(el.textContent) && ![...el.children].some(c => /waiting|opponent|in progress|playing/i.test(c.textContent)));
+    return cells[0] || a.parentElement;
+  }
+
+  function rrLine(id, d, ff, bet) {
+    const p = d.profile || {};
+    const st = p.status || {};
+    const parts = [];
+    if (ff) {
+      const c = ff.ff <= 2 ? 'e' : ff.ff <= 3.5 ? 'm' : 'h';
+      parts.push(`<span class="mm-ff ${c}" title="FF Scouter fair fight${ff.bs ? ' · est. stats ' + esc(ff.bs) : ''}">FF ${ff.ff.toFixed(2)}</span>`);
+    } else parts.push(`<span class="mm-ff n" title="No FF Scouter estimate">FF ?</span>`);
+    parts.push(`Lv <b>${p.level ?? '?'}</b>`);
+    if (st.state === 'Okay') parts.push('<span class="mm-good">Okay</span>');
+    else if ((st.state === 'Hospital' || st.state === 'Jail') && st.until) parts.push(`<span class="mm-bad">${esc(st.state)} <span data-until="${st.until}">${countdown(st.until)}</span></span>`);
+    else parts.push(`<span class="mm-warn" title="${esc(st.description || '')}">${esc(st.state || '?')}</span>`);
+    const la = p.last_action || {};
+    parts.push(`<span class="${la.status === 'Online' ? 'mm-good' : la.status === 'Idle' ? 'mm-warn' : 'mm-dim'}">${esc(la.status || '?')}</span>`);
+    if (p.life && p.life.maximum) {
+      const pct = Math.round(p.life.current / p.life.maximum * 100);
+      parts.push(`<span class="${pct >= 100 ? 'mm-good' : pct >= 50 ? 'mm-warn' : 'mm-bad'}" title="Life ${p.life.current.toLocaleString('en-GB')} / ${p.life.maximum.toLocaleString('en-GB')}">Life ${pct}%</span>`);
+    }
+    if (d.networth) {
+      const v = d.networth.value;
+      parts.push(`<span class="${v < 0 ? 'mm-bad' : v < 10e6 ? 'mm-warn' : 'mm-dim'}" title="Last known net worth">NW ${v < 0 ? '−' : ''}${compact(Math.abs(v))}</span>`);
+    }
+    const h = historyWith(id);
+    if (h.out.n) parts.push(`<span class="mm-good" title="You mugged them ${h.out.n}×, best ${compact(h.out.best)}, last ${ago(h.out.last)}">Mugged ${h.out.n}× · ${compact(h.out.total)}</span>`);
+    if (h.inn.n) parts.push(`<span class="mm-bad" title="They mugged you ${h.inn.n}×">Mugged you ${h.inn.n}×</span>`);
+    if (bet && d.networth && d.networth.value > 0 && bet >= d.networth.value * 0.5)
+      parts.push(`<span class="mm-warn" title="This bet is at least half their last known net worth">big bet for them</span>`);
+    return parts.join('');
+  }
+
+  async function rouletteLobby() {
+    if (!document.getElementById('mm-rr-css')) {
+      const s = document.createElement('style'); s.id = 'mm-rr-css'; s.textContent = RR_CSS; document.head.appendChild(s);
+    }
+    const shown = () => store.get('mm_rr_shown', true);
+    const busy = new Set();
+    let running = false, again = false;
+
+    const scan = async () => {
+      if (running) { again = true; return; }
+      running = true;
+      try {
+        if (!shown() || !store.get('mm_key', '')) return;
+        const me = store.get('mm_me', null);
+        const games = [];
+        for (const a of document.querySelectorAll('a[href*="profiles.php?XID="]')) {
+          if (a.closest('.mm-rr, #sidebarroot, #sidebar, header, [class*="sidebar"]')) continue;
+          const id = parseInt((a.getAttribute('href').match(/XID=(\d+)/) || [])[1], 10);
+          if (!id || (me && me.id === id)) continue;
+          const row = rrRowOf(a);
+          if (!row || row.querySelector('.mm-rr')) continue;
+          games.push({ id, a, row });
+        }
+        if (!games.length) return;
+        const ff = await ffFor([...new Set(games.map(g => g.id))]);
+        for (const g of games) {
+          if (busy.has(g.row)) continue;
+          busy.add(g.row);
+          const line = document.createElement('div');
+          line.className = 'mm-rr';
+          line.innerHTML = '<span class="mm-dim">Mug Master…</span>';
+          rrSpot(g.row, g.a).appendChild(line);
+          try {
+            const d = await lookup(g.id, false);
+            const bet = rrBet(g.row);
+            line.innerHTML = rrLine(g.id, d, ff[g.id], bet);
+            const easy = ff[g.id] && ff[g.id].ff <= 2 && (d.profile || {}).status && d.profile.status.state === 'Okay';
+            g.row.classList.toggle('mm-rr-big', !!easy);
+          } catch (e) {
+            line.innerHTML = `<span class="mm-bad">${e.code === 2 ? 'API key rejected' : e.code === 5 ? 'Too many API calls, retrying soon' : esc(e.message)}</span>`;
+            if (e.code === 5) setTimeout(() => { line.remove(); busy.delete(g.row); scan(); }, 20000);
+          }
+        }
+      } finally {
+        running = false;
+        if (again) { again = false; scan(); }
+      }
+    };
+
+    // the lobby updates live, so watch for games appearing
+    let t = null;
+    new MutationObserver(muts => {
+      if (muts.every(m => [...m.addedNodes].every(n => n.nodeType === 1 && n.classList && n.classList.contains('mm-rr')))) return;
+      clearTimeout(t); t = setTimeout(scan, 400);
+    }).observe(document.body, { childList: true, subtree: true });
+    setInterval(() => document.querySelectorAll('.mm-rr [data-until]').forEach(el => { el.textContent = countdown(+el.dataset.until); }), 1000);
+
+    // MM tab hides / shows the lines
+    addCss();
+    const tab = document.createElement('button');
+    tab.id = 'mm-toggle'; tab.textContent = 'MM';
+    document.body.appendChild(tab);
+    const apply = () => {
+      const on = shown();
+      tab.classList.toggle('mm-off', !on);
+      tab.title = on ? 'Hide Mug Master' : 'Show Mug Master';
+      document.querySelectorAll('.mm-rr').forEach(el => { el.style.display = on ? '' : 'none'; });
+      if (on) scan();
+    };
+    tab.addEventListener('click', () => { store.set('mm_rr_shown', !shown()); apply(); });
+    apply();
+    // keep history fresh in the background
+    if (store.get('mm_key', '')) syncAttacks(false).catch(() => {});
+  }
+
   /* ---------------- bridge: Mug Master page -> script ----------------
    * When you open the Mug Master page, copy its mug history (with amounts)
    * and, if the script has none, its API key. */
@@ -511,6 +676,7 @@
     try { pageMe = JSON.parse(ls.getItem('mm.me')); pageKey = JSON.parse(ls.getItem('mm.apiKey') || '""'); } catch (e) { /* page not set up */ }
     if (!pageMe) return;
     if (!store.get('mm_key', '') && pageKey) { store.set('mm_key', pageKey); }
+    try { store.set('mm_ffkey', JSON.parse(ls.getItem('mm.ffKey') || '""')); } catch (e) { /* none */ }
     const scriptMe = store.get('mm_me', null);
     if (scriptMe && scriptMe.id !== pageMe.id) return;     // different player: leave both alone
     store.set('mm_me', { id: pageMe.id, name: pageMe.name });
@@ -555,5 +721,6 @@
     // the page announces each finished Sync, so new mugs reach Torn without reloading the page
     W.addEventListener('mugmaster:synced', () => { bridgePage(); });
   }
+  else if (/sid=russianRoulette/i.test(location.search)) rouletteLobby();
   else profilePage();
 })();
