@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.16
+// @version      0.17
 // @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -24,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.16';
+  const VERSION = '0.17';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -529,17 +529,17 @@
   .mm-rr-big { box-shadow: inset 3px 0 0 #6fbf4a; }
   `;
 
-  /* The lobby row for a profile link: the largest ancestor that holds only this one player and a bet. */
+  /* The lobby row for a profile link: the nearest ancestor holding a game status and a bet. */
+  const RR_STATE = /waiting for an opponent|in progress|playing/i;
   function rrRowOf(a) {
-    let row = null;
-    for (let el = a.parentElement, i = 0; el && el !== document.body && i < 10; el = el.parentElement, i++) {
-      if (el.querySelectorAll('a[href*="profiles.php?XID="]').length > 1) break;
-      if (/\$\s?[\d,]{3,}/.test(el.textContent)) row = el;
+    for (let el = a.parentElement, i = 0; el && el !== document.body && i < 8; el = el.parentElement, i++) {
+      if (el.querySelectorAll('a[href*="profiles.php?XID="]').length > 1) return null;
+      if (/\$\s?\d/.test(el.textContent) && RR_STATE.test(el.textContent)) return el;
     }
-    return row;
+    return null;
   }
   function rrBet(row) {
-    const m = row.textContent.match(/\$\s?([\d,]{3,})/);
+    const m = row.textContent.match(/\$\s?([\d,]+)/);
     return m ? parseInt(m[1].replace(/,/g, ''), 10) : 0;
   }
   /* Where the info line goes: the status cell ("Waiting for an opponent…") if it can be found, otherwise under the name. */
@@ -595,7 +595,8 @@
         const me = store.get('mm_me', null);
         const games = [];
         for (const a of document.querySelectorAll('a[href*="profiles.php?XID="]')) {
-          if (a.closest('.mm-rr, #sidebarroot, #sidebar, header, [class*="sidebar"]')) continue;
+          // (Torn wraps the whole page in "responsive-sidebar-container", so match the real sidebar only)
+          if (a.closest('.mm-rr, #sidebarroot, #sidebar, header, #header-root')) continue;
           const id = parseInt((a.getAttribute('href').match(/XID=(\d+)/) || [])[1], 10);
           if (!id || (me && me.id === id)) continue;
           const row = rrRowOf(a);
