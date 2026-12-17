@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.3
+// @version      0.4
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.3';
+  const VERSION = '0.4';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 300;          // check for new attacks at most every 5 minutes
@@ -183,7 +183,11 @@
       .slice(0, AMOUNTS_PER_VISIT);
     for (const [id, r] of todo) {
       try { r[3] = parseMugAmount(await api('/torn/attacklog', { log: r[4], sort: 'DESC' })); }
-      catch (e) { if (e.code === 2 || e.code === 5) break; r[3] = -1; }
+      catch (e) {
+        // key problems, rate limits, outages and dropped connections: try again on a later visit
+        if (e.code === undefined || [0, 2, 5, 8, 9, 14, 17, 24].includes(e.code)) break;
+        r[3] = -1;
+      }
       const latest = store.get('mm_mugs', {});    // re-read so other tabs' changes aren't lost
       if (latest[id]) { latest[id][3] = r[3]; store.set('mm_mugs', latest); }
     }

@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.3';
+  const VERSION = '0.4';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -164,17 +164,23 @@
   }
 
   /* Pull the amount stolen out of each mug's detailed log. */
+  /* Returns { amount } or { error } describing why no amount was found. */
   function parseMugAmount(logData) {
     const log = (logData.attacklog && logData.attacklog.log) || [];
+    if (!log.length) return { error: 'Torn returned an empty log for this attack.' };
     for (const e of log) {
-      const text = e.text || '';
+      const text = (e.text || '').replace(/<[^>]*>/g, '');
       if (e.action === 'mug' || /mugged/i.test(text)) {
-        const m = text.replace(/<[^>]*>/g, '').match(/\$\s?([\d,]+)/);
-        return m ? parseInt(m[1].replace(/,/g, ''), 10) : 0;
+        const m = text.match(/\$\s?([\d,]+)/);
+        if (m) return { amount: parseInt(m[1].replace(/,/g, ''), 10) };
+        return { error: 'Mug line had no amount: "' + text.slice(0, 120) + '"' };
       }
     }
-    return null;
+    return { error: 'No mug line in the log. Its ' + log.length + ' lines start: "' + (log[0].text || '').replace(/<[^>]*>/g, '').slice(0, 100) + '"' };
   }
+
+  // Torn error codes that mean "try again later" rather than "this log can't be read".
+  const TEMPORARY = new Set([0, 5, 8, 9, 14, 17, 24]);
 
   async function lookupAmounts() {
     const todo = state.attacks
@@ -185,12 +191,16 @@
       if (state.cancel) break;
       status('Looking up mug amounts… ' + done + ' of ' + todo.length, done / todo.length);
       try {
-        const amt = parseMugAmount(await API.attackLog(a.code));
-        if (amt === null) { a.amountState = 'failed'; }
-        else { a.amount = amt; a.amountState = 'done'; }
+        const r = parseMugAmount(await API.attackLog(a.code));
+        if (r.error) { a.amountState = 'failed'; a.amountError = r.error; }
+        else { a.amount = r.amount; a.amountState = 'done'; delete a.amountError; }
       } catch (e) {
-        if (e.code === 2 || e.code === 5 || e.code === 0) throw e;   // key / rate / network: stop the run
+        // key problems, rate limits, outages and dropped connections: stop and leave the rest pending
+        if (e.code === 2 || e.code === undefined || TEMPORARY.has(e.code)) {
+          throw new Error((e.code === undefined ? 'Connection to Torn failed' : e.message) + '. Amounts not yet read stay queued for the next Sync');
+        }
         a.amountState = 'failed';
+        a.amountError = 'Torn error ' + e.code + ': ' + e.message;
       }
       await DB.put(a);
       done++;
@@ -315,7 +325,7 @@
   }
   function amountCell(a) {
     if (a.amountState === 'done') return `<td class="num money">${fmtMoney(a.amount)}</td>`;
-    if (a.amountState === 'failed') return `<td class="num unknown" title="The log could not be read">unknown</td>`;
+    if (a.amountState === 'failed') return `<td class="num unknown" title="${esc(a.amountError || 'The log could not be read (reason not recorded: try Look up missing mug amounts in Settings)')}">unknown ⓘ</td>`;
     return `<td class="num unknown">not checked</td>`;
   }
 
