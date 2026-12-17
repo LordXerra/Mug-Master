@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.7
+// @version      0.8
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,10 +21,10 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.7';
+  const VERSION = '0.8';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
-  const SYNC_EVERY_SECS = 300;          // check for new attacks at most every 5 minutes
+  const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
   const BACKFILL_PAGES_PER_VISIT = 10;  // older history is fetched a little at a time
   const AMOUNTS_PER_VISIT = 5;          // mug amounts looked up per profile view
 
@@ -107,9 +107,9 @@
   }
 
   /* New attacks since the last check, then a few pages of older history if it isn't all here yet. */
-  async function syncAttacks() {
+  async function syncAttacks(force) {
     const state = store.get('mm_sync', { last: 0, oldest: null, newest: 0, complete: false });
-    if (now() - state.last < SYNC_EVERY_SECS) return false;
+    if (!force && now() - state.last < SYNC_EVERY_SECS) return false;
     const me = await ensureMe();
     const mugs = store.get('mm_mugs', {});
     const seenAny = new Set(store.get('mm_seen', []));   // attack ids already processed (non-mugs too)
@@ -404,7 +404,7 @@
         // background: new attacks, then this player's missing amounts
         let note = '';
         try {
-          await syncAttacks();
+          await syncAttacks(force);
           await fillAmounts(id);
         } catch (e) { note = 'history: ' + e.message; }
         render(panel, id, d, note);
@@ -501,6 +501,10 @@
   GM_registerMenuCommand('Set API key', () => { askKey(); });
   GM_registerMenuCommand('Set API calls per minute', askRate);
 
-  if (location.hostname === 'lordxerra.github.io') bridgePage();
+  if (location.hostname === 'lordxerra.github.io') {
+    bridgePage();
+    // the page announces each finished Sync, so new mugs reach Torn without reloading the page
+    W.addEventListener('mugmaster:synced', () => { bridgePage(); });
+  }
   else profilePage();
 })();

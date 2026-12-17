@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.7';
+  const VERSION = '0.8';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -312,6 +312,7 @@
       if (!state.cancel) await lookupAmounts();
       if (!state.cancel) await recoverFromLog();
       Settings.set('lastSync', Math.floor(Date.now() / 1000));
+      window.dispatchEvent(new Event('mugmaster:synced'));   // lets the userscript copy the new history
       renderWho();
     });
   }
