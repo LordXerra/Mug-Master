@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mug Master</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=0.7">
 </head>
 <body>
 <header class="topbar">
@@ -27,7 +27,7 @@
 
 <nav class="tabs" id="mainTabs">
   <button class="tab active" data-tab="reports">Mugging Reports</button>
-  <button class="tab" data-tab="companies" disabled title="Coming soon">Companies <em>soon</em></button>
+  <button class="tab" data-tab="companies">Companies</button>
   <button class="tab" data-tab="market" disabled title="Coming soon">Item Market <em>soon</em></button>
   <button class="tab right" data-tab="settings">Settings</button>
 </nav>
@@ -68,6 +68,33 @@
     <p class="footnote" id="pendingNote"></p>
   </section>
 
+  <!-- ===================== COMPANIES ===================== -->
+  <section class="panel" id="tab-companies">
+    <div class="card full">
+      <div class="card-head"><h2>Company types</h2><span class="faction" id="coTypeCount"></span></div>
+      <div class="chips" id="coTypes"><span class="faction">Loading…</span></div>
+    </div>
+
+    <div class="toolbar">
+      <label class="inline">Min stars
+        <select id="coStars">
+          <option value="0">Any</option><option value="1">1★</option><option value="2">2★</option><option value="3">3★</option>
+          <option value="4">4★</option><option value="5">5★</option><option value="6">6★</option><option value="7">7★</option>
+          <option value="8">8★</option><option value="9">9★</option><option value="10">10★</option>
+        </select>
+      </label>
+      <input type="search" id="coSearch" placeholder="Filter by company name or ID">
+      <button class="btn primary" id="coLoad">Load companies</button>
+      <button class="btn" id="coRefresh" title="Ignore the one-hour cache">Refresh</button>
+    </div>
+
+    <div class="table-wrap">
+      <table id="coTable"><thead></thead><tbody></tbody></table>
+      <div class="empty hidden" id="coEmpty"></div>
+    </div>
+    <p class="footnote" id="coNote"></p>
+  </section>
+
   <!-- ===================== SETTINGS ===================== -->
   <section class="panel" id="tab-settings">
     <div class="card">
@@ -80,6 +107,17 @@
         <button class="btn primary" id="saveKey">Save &amp; check</button>
       </div>
       <p class="hint" id="keyResult"></p>
+    </div>
+
+    <div class="card">
+      <h2>FF Scouter key (optional)</h2>
+      <p class="hint">The Companies tab shows FF Scouter fair fight and stat estimates. It uses your main key unless you
+        registered a different key with FF Scouter, in which case paste that one here.</p>
+      <div class="row">
+        <input type="password" id="ffKey" placeholder="Leave blank to use your main key" autocomplete="off" spellcheck="false">
+        <button class="btn" id="saveFfKey">Save</button>
+      </div>
+      <p class="hint" id="ffKeyResult"></p>
     </div>
 
     <div class="card">
@@ -133,8 +171,9 @@
 
 <footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
 
-<script src="js/db.js"></script>
-<script src="js/api.js"></script>
-<script src="js/app.js"></script>
+<script src="js/db.js?v=0.7"></script>
+<script src="js/api.js?v=0.7"></script>
+<script src="js/app.js?v=0.7"></script>
+<script src="js/companies.js?v=0.7"></script>
 </body>
 </html>

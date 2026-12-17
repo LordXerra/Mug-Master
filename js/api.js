@@ -75,6 +75,26 @@
     userLog(ids, from, to, nanostamp) {
       return get('/user/log', { log: ids.join(','), limit: 100, from, to: nanostamp ? undefined : to, nanostamp, timestamp: Math.floor(Date.now() / 1000) }, 'logKey');
     },
+    /* ---- companies ---- */
+    companyTypes() { return get('/torn/companies'); },
+    /* One page (max 100) of the companies of a type. Torn caches these globally for an hour. */
+    companiesOfType(typeId, offset) { return get(`/company/${typeId}/companies`, { limit: 100, offset }); },
+    employees(companyId) { return get(`/company/${companyId}/employees`, { timestamp: Math.floor(Date.now() / 1000) }); },
+
+    /* FF Scouter estimates for up to 205 players. Uses the FF Scouter key if set, else the main key.
+     * Separate service with its own limits, so it doesn't go through the Torn queue. */
+    async ffStats(ids) {
+      const key = MM.Settings.get('ffKey', '') || MM.Settings.get('apiKey', '');
+      if (!key || !ids.length) return {};
+      const url = 'https://ffscouter.com/api/v1/get-stats?key=' + encodeURIComponent(key) + '&targets=' + ids.slice(0, 205).join(',');
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new ApiError(data && data.code, (data && data.error) || 'FF Scouter error');
+      const out = {};
+      data.forEach(p => { out[p.player_id] = p; });
+      return out;
+    },
+
     /* Detailed log for a single attack; newest entries first so the mug line is near the top. */
     attackLog(code) {
       return get('/torn/attacklog', { log: code, sort: 'DESC' });

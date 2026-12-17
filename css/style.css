@@ -137,3 +137,34 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .coverage { background: var(--bg2); border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: var(--radius);
   padding: 9px 14px; margin-bottom: 14px; color: var(--dim); }
 .coverage strong { color: var(--text); font-weight: 600; }
+
+/* ---------- companies ---------- */
+.card.full { max-width: none; }
+.card-head { display: flex; align-items: baseline; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { background: var(--bg3); border: 1px solid var(--line); color: var(--dim); border-radius: 14px; padding: 4px 11px;
+  font: inherit; font-size: 12px; cursor: pointer; }
+.chip:hover { color: var(--text); }
+.chip.on { background: #1b2618; border-color: var(--accent-dim); color: var(--text); }
+label.inline { color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
+select { background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; font: inherit; }
+.stars { color: var(--amber); font-weight: 600; }
+tr.co-row { cursor: pointer; }
+tr.co-row.open { background: var(--bg3); }
+.caret { color: var(--dim); display: inline-block; width: 10px; }
+tr.emp-row > td { padding: 0 0 0 24px; background: #15181b; white-space: normal; }
+tr.emp-row:hover { background: #15181b; }
+.emp-head { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px 12px 6px; color: var(--dim); font-size: 12px; }
+.emp-head label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.emp-head input { accent-color: var(--accent); }
+.emp-note { margin-left: auto; }
+.emp-table th { position: static; background: none; font-size: 11px; }
+.emp-table td, .emp-table th { padding: 6px 12px; }
+.emp-msg { padding: 14px 12px; color: var(--dim); }
+.err { color: var(--red); }
+.btn.small { padding: 2px 9px; font-size: 12px; }
+.st-good { color: var(--accent); } .st-bad { color: var(--red); } .st-warn { color: var(--amber); } .st-dim { color: var(--dim); }
+.ff { display: inline-block; min-width: 40px; text-align: center; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 12px; }
+.ff-easy { background: #23361b; color: #8fdc68; } .ff-mid { background: #3a3019; color: #f0c069; } .ff-hard { background: #3d1f1d; color: #f08279; }
+.money-out { color: var(--accent); font-weight: 600; }
+.money-in { color: var(--red); font-weight: 600; }

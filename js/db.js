@@ -3,7 +3,7 @@
  * Settings live in localStorage. */
 (function () {
   const DB_NAME = 'mugmaster';
-  const DB_VER = 1;
+  const DB_VER = 2;   // 2: adds the 'kv' cache store (company lists etc.)
   let dbPromise = null;
 
   function open() {
@@ -16,6 +16,7 @@
           const s = db.createObjectStore('attacks', { keyPath: 'id' });
           s.createIndex('started', 'started');
         }
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -23,10 +24,11 @@
     return dbPromise;
   }
 
-  function tx(mode, fn) {
+  function tx(mode, fn, storeName) {
+    storeName = storeName || 'attacks';
     return open().then(db => new Promise((resolve, reject) => {
-      const t = db.transaction('attacks', mode);
-      const store = t.objectStore('attacks');
+      const t = db.transaction(storeName, mode);
+      const store = t.objectStore(storeName);
       let result;
       Promise.resolve(fn(store)).then(r => { result = r; });
       t.oncomplete = () => resolve(result);
@@ -44,6 +46,9 @@
     putMany(rows) { return tx('readwrite', s => { rows.forEach(r => s.put(r)); }); },
     put(row) { return tx('readwrite', s => { s.put(row); }); },
     clear() { return tx('readwrite', s => { s.clear(); }); },
+    /* Simple key/value cache for bigger things than localStorage should hold. */
+    kvGet(key) { return tx('readonly', s => reqP(s.get(key)), 'kv'); },
+    kvSet(key, value) { return tx('readwrite', s => { s.put(value, key); }, 'kv'); },
   };
 
   const PREFIX = 'mm.';

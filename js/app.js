@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.6';
+  const VERSION = '0.7';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -669,6 +669,15 @@
       render();
     });
 
+    $('ffKey').value = Settings.get('ffKey', '');
+    $('saveFfKey').addEventListener('click', () => {
+      const key = $('ffKey').value.trim();
+      const res = $('ffKeyResult');
+      if (key && !/^[A-Za-z0-9]{16}$/.test(key)) { res.className = 'hint err'; res.textContent = 'A key is 16 letters and numbers.'; return; }
+      if (key) Settings.set('ffKey', key); else Settings.remove('ffKey');
+      res.className = 'hint ok'; res.textContent = key ? 'Saved. FF Scouter lookups will use this key.' : 'Cleared. FF Scouter lookups will use your main key.';
+    });
+
     $('logKey').value = Settings.get('logKey', '');
     $('toggleLogKey').addEventListener('click', () => {
       const i = $('logKey'); const show = i.type === 'password';
@@ -709,6 +718,21 @@
       renderWho();
     });
   }
+
+  // Shared helpers for the other tabs (companies.js).
+  MM.ui = {
+    status, fmtMoney, fmtCompact, fmtAgo, fmtDate, esc, profileUrl, attackUrl, minOf, maxOf,
+    isBusy: () => state.busy,
+    /* Your stored mugs with one player, both ways. */
+    mugsWith(id) {
+      const r = { out: 0, outTotal: 0, inn: 0, innTotal: 0, last: 0 };
+      for (const a of state.attacks) {
+        if (isMyMugOut(a) && a.defender && a.defender.id === id) { r.out++; if (a.amountState === 'done') r.outTotal += a.amount; r.last = Math.max(r.last, a.ended); }
+        else if (isMyMugIn(a) && a.attacker && a.attacker.id === id) { r.inn++; if (a.amountState === 'done') r.innTotal += a.amount; }
+      }
+      return r;
+    },
+  };
 
   bind();
   renderRate();
