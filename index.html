@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mug Master</title>
-<link rel="stylesheet" href="css/style.css?v=0.20">
+<link rel="stylesheet" href="css/style.css?v=0.21">
 </head>
 <body>
 <header class="topbar">
@@ -29,6 +29,7 @@
   <button class="tab active" data-tab="reports">Mugging Reports</button>
   <button class="tab" data-tab="companies">Companies</button>
   <button class="tab" data-tab="bazaar">Bazaar Sales</button>
+  <button class="tab" data-tab="roulette">Russian Roulette</button>
   <button class="tab" data-tab="poker">Poker</button>
   <button class="tab right" data-tab="settings">Settings</button>
 </nav>
@@ -158,6 +159,20 @@
     </div>
   </section>
 
+  <!-- ===================== RUSSIAN ROULETTE ===================== -->
+  <section class="panel" id="tab-roulette">
+    <div class="card full">
+      <div class="card-head"><h2>Russian Roulette</h2></div>
+      <p class="hint">The Russian Roulette tools are built into the <b>Mug Master userscript</b> in Torn, not this page,
+        because Torn's API doesn't share other players' games. They appear when the
+        <a href="https://www.torn.com/page.php?sid=russianRoulette" target="_blank" rel="noopener">Russian Roulette lobby</a> is loaded in Torn.</p>
+      <p class="hint">Under each waiting game you'll see whoever started it: their FF Scouter fair fight, level, status, online,
+        life, last known net worth and your mug history with them. You'll also get a warning when the bet is at least half their net worth.
+        Games started by easy, available players get a green edge. The <b>MM</b> tab on the right of the page hides or shows it all.</p>
+      <p class="hint">Don't have the userscript yet? Install it from <b>Settings → Torn userscript</b>.</p>
+    </div>
+  </section>
+
   <!-- ===================== POKER ===================== -->
   <section class="panel" id="tab-poker">
     <div class="card full">
@@ -269,11 +284,11 @@
 
 <footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
 
-<script src="js/db.js?v=0.20"></script>
-<script src="js/api.js?v=0.20"></script>
-<script src="js/app.js?v=0.20"></script>
-<script src="js/companies.js?v=0.20"></script>
-<script src="js/bazaar.js?v=0.20"></script>
-<script src="js/poker.js?v=0.20"></script>
+<script src="js/db.js?v=0.21"></script>
+<script src="js/api.js?v=0.21"></script>
+<script src="js/app.js?v=0.21"></script>
+<script src="js/companies.js?v=0.21"></script>
+<script src="js/bazaar.js?v=0.21"></script>
+<script src="js/poker.js?v=0.21"></script>
 </body>
 </html>

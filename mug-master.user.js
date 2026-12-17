@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.20
+// @version      0.21
 // @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history), mug info beside each Russian Roulette game, and a poker table panel that tracks who leaves with chips.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -24,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.20';
+  const VERSION = '0.21';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
