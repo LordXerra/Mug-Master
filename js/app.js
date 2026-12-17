@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.5';
+  const VERSION = '0.6';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -241,9 +241,10 @@
       const d = await API.userLog(ids, from, to, nano);
       const logs = d.log || [];
       pages++;
+      let fresh = 0;
       for (const e of logs) {
         if (seen.has(e.id)) continue;
-        seen.add(e.id); read++;
+        seen.add(e.id); read++; fresh++;
         if (!sample) sample = e;
         const amt = logAmount(e.data);
         if (amt === null) continue;
@@ -259,7 +260,9 @@
       }
       status('Reading old mug amounts from your personal log… ' + filled + ' of ' + missing.length + ' found', filled / missing.length);
       nano = d._metadata && d._metadata.nanostamp;
-      if (!logs.length || !nano || minOf(logs, e => e.timestamp) <= from) break;
+      // stop at the end, or when the cursor only hands back entries already read
+      if (!logs.length || !fresh || !nano || minOf(logs, e => e.timestamp) <= from) break;
+      if (!missing.some(a => a.amountState === 'failed')) break;   // everything filled
     }
     // keep one raw entry so an unexpected log format can be diagnosed
     if (!filled && sample) Settings.set('logSample', sample);
