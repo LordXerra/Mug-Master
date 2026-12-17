@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.17
+// @version      0.18
 // @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -24,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.17';
+  const VERSION = '0.18';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -620,7 +620,10 @@
             g.row.classList.toggle('mm-rr-big', !!easy);
           } catch (e) {
             line.innerHTML = `<span class="mm-bad">${e.code === 2 ? 'API key rejected' : e.code === 5 ? 'Too many API calls, retrying soon' : esc(e.message)}</span>`;
-            if (e.code === 5) setTimeout(() => { line.remove(); busy.delete(g.row); scan(); }, 20000);
+            if (e.code === 5) setTimeout(() => { line.remove(); scan(); }, 20000);
+          } finally {
+            // if Torn redraws the row and wipes the line, the next scan adds it back (from cache, no extra calls)
+            busy.delete(g.row);
           }
         }
       } finally {
