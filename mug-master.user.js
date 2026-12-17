@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.8
+// @version      0.9
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.8';
+  const VERSION = '0.9';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -245,7 +245,9 @@
   #mm-panel button, #mm-panel a.mm-btn { background:#2a2f35; color:#e4e6e9; border:1px solid #3a414a; border-radius:4px;
     padding:2px 8px; font:inherit; font-size:11px; cursor:pointer; text-decoration:none; }
   #mm-panel a.mm-btn.mm-attack { background:#6fbf4a; color:#0d1a07; border-color:#6fbf4a; font-weight:700; }
-  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(4,auto) 1fr; gap:4px 18px; }
+  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(5,auto) 1fr; gap:4px 18px; }
+  #mm-panel .mm-bar { height:3px; background:#2e333a; border-radius:2px; margin-top:2px; overflow:hidden; }
+  #mm-panel .mm-bar i { display:block; height:100%; }
   @media (max-width:700px) { #mm-panel .mm-grid { grid-template-columns:repeat(2,1fr); } }
   #mm-panel .mm-cell .mm-l { color:#8b929b; font-size:10px; text-transform:uppercase; letter-spacing:.4px; }
   #mm-panel .mm-cell .mm-v { font-weight:600; }
@@ -300,6 +302,19 @@
     return `<span class="mm-warn">${'★'.repeat(Math.max(0, Math.min(10, n)))}</span><span class="mm-dim">${'★'.repeat(Math.max(0, 10 - n))}</span>`;
   }
 
+  /* Life below full can mean they've just been attacked (and maybe already mugged). */
+  function lifeCell(life) {
+    if (!life || !life.maximum) return '';
+    const pct = Math.round(life.current / life.maximum * 100);
+    const cls = pct >= 100 ? 'mm-good' : pct >= 50 ? 'mm-warn' : 'mm-bad';
+    const colour = pct >= 100 ? '#6fbf4a' : pct >= 50 ? '#e0a94f' : '#e0574f';
+    const tip = pct >= 100 ? 'Full life' : 'Below full life: they may have been attacked recently';
+    return `<div class="mm-cell" title="${tip}"><div class="mm-l">Life</div>
+      <div class="mm-v ${cls}">${life.current.toLocaleString('en-GB')}<span class="mm-dim"> / ${life.maximum.toLocaleString('en-GB')}</span>
+        ${pct >= 100 ? '' : `<span class="mm-dim">(${pct}%)</span>`}</div>
+      <div class="mm-bar"><i style="width:${Math.min(100, pct)}%;background:${colour}"></i></div></div>`;
+  }
+
   let ticker = null;
 
   function render(panel, id, d, note) {
@@ -348,6 +363,7 @@
         <div class="mm-cell"><div class="mm-l">Status</div><div class="mm-v ${stateCls}">${stateTxt}</div></div>
         <div class="mm-cell"><div class="mm-l">Last online</div><div class="mm-v ${laCls}">${esc(la.status || '?')} <span class="mm-dim">${esc(la.relative || '')}</span></div></div>
         <div class="mm-cell"><div class="mm-l">Level</div><div class="mm-v">${p.level ?? '?'}</div></div>
+        ${lifeCell(p.life)}
         <div class="mm-cell"><div class="mm-l">Bazaar</div><div class="mm-v ${bazaarOpen ? 'mm-good' : 'mm-dim'}">${bazaarOpen ? 'Open' : 'Closed'}</div></div>
         <div class="mm-cell"><div class="mm-l">Job</div><div class="mm-v">${jobTxt}</div></div>
       </div>
