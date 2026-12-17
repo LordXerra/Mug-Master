@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.2
+// @version      0.3
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.2';
+  const VERSION = '0.3';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 300;          // check for new attacks at most every 5 minutes
@@ -230,23 +230,28 @@
   /* ---------------- panel ---------------- */
   const CSS = `
   #mm-panel { background:#1c1f23; color:#e4e6e9; border:1px solid #333a42; border-left:3px solid #6fbf4a; border-radius:6px;
-    margin:0 0 10px; padding:10px 12px; font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
+    margin:0 0 10px; padding:7px 10px; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
   #mm-panel.mm-float { position:fixed; right:16px; bottom:16px; width:340px; z-index:99999; box-shadow:0 6px 24px rgba(0,0,0,.5); }
-  #mm-panel .mm-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
-  #mm-panel .mm-logo { width:20px; height:20px; border-radius:50%; background:#6fbf4a; color:#0d1a07; font-weight:800;
-    display:grid; place-items:center; font-size:12px; }
+  #mm-panel .mm-head { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+  #mm-panel .mm-logo { width:16px; height:16px; border-radius:50%; background:#6fbf4a; color:#0d1a07; font-weight:800;
+    display:grid; place-items:center; font-size:10px; }
   #mm-panel .mm-title { font-weight:700; }
   #mm-panel .mm-sub { color:#8b929b; font-size:11px; }
   #mm-panel .mm-btns { margin-left:auto; display:flex; gap:6px; }
   #mm-panel button, #mm-panel a.mm-btn { background:#2a2f35; color:#e4e6e9; border:1px solid #3a414a; border-radius:4px;
-    padding:3px 9px; font:inherit; font-size:12px; cursor:pointer; text-decoration:none; }
+    padding:2px 8px; font:inherit; font-size:11px; cursor:pointer; text-decoration:none; }
   #mm-panel a.mm-btn.mm-attack { background:#6fbf4a; color:#0d1a07; border-color:#6fbf4a; font-weight:700; }
-  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px 14px; }
-  #mm-panel .mm-cell .mm-l { color:#8b929b; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(4,auto) 1fr; gap:4px 18px; }
+  @media (max-width:700px) { #mm-panel .mm-grid { grid-template-columns:repeat(2,1fr); } }
+  #mm-panel .mm-cell .mm-l { color:#8b929b; font-size:10px; text-transform:uppercase; letter-spacing:.4px; }
   #mm-panel .mm-cell .mm-v { font-weight:600; }
   #mm-panel .mm-good { color:#6fbf4a; } #mm-panel .mm-bad { color:#e0574f; } #mm-panel .mm-warn { color:#e0a94f; }
   #mm-panel .mm-dim { color:#8b929b; font-weight:400; }
-  #mm-panel .mm-hist { margin-top:8px; padding-top:8px; border-top:1px solid #2e333a; display:grid; gap:3px; }
+  #mm-panel .mm-hist { margin-top:5px; padding-top:5px; border-top:1px solid #2e333a; display:grid; gap:2px; }
+  #mm-toggle { position:fixed; right:0; top:340px; z-index:99998; background:#6fbf4a; color:#fff; border:none;
+    border-radius:6px 0 0 6px; padding:6px 7px 6px 9px; font:800 15px/1 Arial,sans-serif; cursor:pointer;
+    box-shadow:-2px 2px 6px rgba(0,0,0,.4); text-shadow:0 1px 1px rgba(0,0,0,.35); }
+  #mm-toggle.mm-off { background:#3a414a; color:#c9ced4; }
   #mm-panel .mm-msg { color:#8b929b; }
   #mm-panel .mm-err { color:#e0574f; }
   `;
@@ -312,7 +317,7 @@
 
     let jobTxt = '<span class="mm-dim">None</span>';
     if (job && job.type === 'company') {
-      jobTxt = `${esc(job.name)} ${stars(job.rating)}<br><span class="mm-dim">${esc(job.position)} · ${job.days_in_company}d in company</span>`;
+      jobTxt = `${esc(job.name)} ${stars(job.rating)} <span class="mm-dim">${esc(job.position)} · ${job.days_in_company}d</span>`;
     } else if (job && job.type === 'job') {
       jobTxt = `${esc(job.name)} <span class="mm-dim">· ${esc(job.position)}</span>`;
     }
@@ -328,8 +333,7 @@
     panel.innerHTML = `
       <div class="mm-head">
         <span class="mm-logo">$</span>
-        <div><div class="mm-title">${esc(p.name || 'Player')} <span class="mm-dim">[${id}]</span></div>
-          <div class="mm-sub">Mug Master V${VERSION}${note ? ' · ' + esc(note) : ''}</div></div>
+        <div class="mm-title">Mug Master <span class="mm-sub">V${VERSION}${note ? ' · ' + esc(note) : ''}</span></div>
         <div class="mm-btns">
           <a class="mm-btn mm-attack" href="https://www.torn.com/loader.php?sid=attack&user2ID=${id}">Attack</a>
           <button data-mm="refresh" title="Look this player up again">↻</button>
@@ -341,7 +345,7 @@
         <div class="mm-cell"><div class="mm-l">Last online</div><div class="mm-v ${laCls}">${esc(la.status || '?')} <span class="mm-dim">${esc(la.relative || '')}</span></div></div>
         <div class="mm-cell"><div class="mm-l">Level</div><div class="mm-v">${p.level ?? '?'}</div></div>
         <div class="mm-cell"><div class="mm-l">Bazaar</div><div class="mm-v ${bazaarOpen ? 'mm-good' : 'mm-dim'}">${bazaarOpen ? 'Open' : 'Closed'}</div></div>
-        <div class="mm-cell" style="grid-column:1/-1"><div class="mm-l">Job</div><div class="mm-v">${jobTxt}</div></div>
+        <div class="mm-cell"><div class="mm-l">Job</div><div class="mm-v">${jobTxt}</div></div>
       </div>
       <div class="mm-hist">${hist}</div>`;
 
@@ -380,7 +384,10 @@
   async function profilePage() {
     const id = parseInt(new URLSearchParams(location.search).get('XID'), 10);
     if (!id) return;
+    const me = store.get('mm_me', null);
+    if (me && me.id === id) return;              // no point on your own profile
     const panel = await mountPanel();
+    let loaded = false;
 
     const show = async (force) => {
       if (!store.get('mm_key', '')) {
@@ -404,6 +411,20 @@
       }
     };
 
+    // MM tab on the right edge (below the FF Scouter tab) shows / hides the panel.
+    const tab = document.createElement('button');
+    tab.id = 'mm-toggle';
+    tab.textContent = 'MM';
+    document.body.appendChild(tab);
+    const apply = () => {
+      const on = store.get('mm_shown', true);
+      panel.style.display = on ? '' : 'none';
+      tab.classList.toggle('mm-off', !on);
+      tab.title = on ? 'Hide Mug Master' : 'Show Mug Master';
+      if (on && !loaded) { loaded = true; show(false); }   // no API calls while hidden
+    };
+    tab.addEventListener('click', () => { store.set('mm_shown', !store.get('mm_shown', true)); apply(); });
+
     panel.addEventListener('click', e => {
       const b = e.target.closest('[data-mm]'); if (!b) return;
       if (b.dataset.mm === 'refresh') show(true);
@@ -411,7 +432,7 @@
         if (askKey()) show(true);
       }
     });
-    show(false);
+    apply();
   }
 
   /* ---------------- bridge: Mug Master page -> script ----------------
