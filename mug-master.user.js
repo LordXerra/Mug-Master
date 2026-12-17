@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.4
+// @version      0.5
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.4';
+  const VERSION = '0.5';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 300;          // check for new attacks at most every 5 minutes

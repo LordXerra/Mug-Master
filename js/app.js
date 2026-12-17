@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.4';
+  const VERSION = '0.5';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -64,7 +64,7 @@
     $('syncBtn').textContent = b ? 'Stop' : 'Sync';
     $('syncBtn').classList.toggle('danger', b);
     $('syncBtn').classList.toggle('primary', !b);
-    ['backfillBtn', 'amountsBtn', 'importFile', 'clearBtn', 'saveKey'].forEach(id => $(id).disabled = b);
+    ['backfillBtn', 'amountsBtn', 'importFile', 'clearBtn', 'saveKey', 'saveLogKey', 'fillLogBtn'].forEach(id => $(id).disabled = b);
   }
 
   /* ---------------- attack records ---------------- */
@@ -90,6 +90,7 @@
     state.attacks = await DB.getAll();
     render();
     renderHistoryInfo();
+    renderLogInfo();
   }
 
   /* ---------------- syncing ---------------- */
@@ -209,6 +210,65 @@
     return done;
   }
 
+  /* ---------- old amounts from the personal log (optional Full access key) ----------
+   * Torn deletes detailed attack logs after several months ("Incorrect log ID"),
+   * but your personal log still records each mug and how much it took. */
+  function logAmount(data) {
+    const entries = Object.entries(data || {}).filter(([, v]) => typeof v === 'number' && v > 0);
+    const pick = entries.find(([k]) => /mug/i.test(k)) || entries.find(([k]) => /money|amount|stole|cash/i.test(k));
+    return pick ? pick[1] : null;
+  }
+
+  async function recoverFromLog() {
+    if (!Settings.get('logKey', '')) return 0;
+    const missing = state.attacks.filter(a => a.amountState === 'failed' && (isMyMugOut(a) || isMyMugIn(a)));
+    if (!missing.length) return 0;
+    status('Reading old mug amounts from your personal log…', 0);
+
+    let ids = Settings.get('mugLogTypes', null);
+    if (!ids || !ids.length) {
+      const lt = await API.logTypes();
+      ids = (lt.logtypes || []).filter(t => /mug/i.test(t.title)).map(t => t.id);
+      Settings.set('mugLogTypes', ids);
+    }
+    if (!ids.length) throw new Error("Couldn't find Torn's mug log types");
+
+    const from = minOf(missing, a => a.ended) - 120;
+    const to = maxOf(missing, a => a.ended) + 120;
+    let nano, pages = 0, read = 0, filled = 0, sample = null;
+    const seen = new Set();
+    while (!state.cancel && pages < 200) {
+      const d = await API.userLog(ids, from, to, nano);
+      const logs = d.log || [];
+      pages++;
+      for (const e of logs) {
+        if (seen.has(e.id)) continue;
+        seen.add(e.id); read++;
+        if (!sample) sample = e;
+        const amt = logAmount(e.data);
+        if (amt === null) continue;
+        const blob = JSON.stringify(e.data || {}) + JSON.stringify(e.params || {});
+        const near = missing.filter(a => a.amountState === 'failed' && Math.abs(a.ended - e.timestamp) <= 10);
+        const withId = near.filter(a => { const p = otherPartyOf(a); return p && blob.includes(String(p.id)); });
+        const pool = withId.length ? withId : near.filter(a => Math.abs(a.ended - e.timestamp) <= 3);
+        if (!pool.length || (!withId.length && pool.length > 1)) continue;
+        const a = pool.sort((x, y) => Math.abs(x.ended - e.timestamp) - Math.abs(y.ended - e.timestamp))[0];
+        a.amount = amt; a.amountState = 'done'; a.amountSource = 'log'; delete a.amountError;
+        await DB.put(a);
+        filled++;
+      }
+      status('Reading old mug amounts from your personal log… ' + filled + ' of ' + missing.length + ' found', filled / missing.length);
+      nano = d._metadata && d._metadata.nanostamp;
+      if (!logs.length || !nano || minOf(logs, e => e.timestamp) <= from) break;
+    }
+    // keep one raw entry so an unexpected log format can be diagnosed
+    if (!filled && sample) Settings.set('logSample', sample);
+    Settings.set('logResult', { read, filled, missing: missing.length, at: Math.floor(Date.now() / 1000) });
+    return filled;
+  }
+
+  function otherPartyOf(a) { return isMyMugOut(a) ? a.defender : a.attacker; }
+
   async function runTask(label, fn) {
     if (state.busy) { state.cancel = true; status('Stopping…'); return; }
     if (!Settings.get('apiKey', '')) { switchTab('settings'); status('Add your API key first.', 0, true); return; }
@@ -223,6 +283,7 @@
       setBusy(false);
       render();
       renderHistoryInfo();
+      renderLogInfo();
     }
   }
 
@@ -246,6 +307,7 @@
       } catch (e) { /* coverage line is optional */ }
       render();
       if (!state.cancel) await lookupAmounts();
+      if (!state.cancel) await recoverFromLog();
       Settings.set('lastSync', Math.floor(Date.now() / 1000));
       renderWho();
     });
@@ -472,6 +534,21 @@
     $('backfillBtn').disabled = state.busy || Settings.get(HISTORY_FLAG, false);
   }
 
+  function renderLogInfo() {
+    const r = Settings.get('logResult', null);
+    const failed = state.attacks.filter(a => a.amountState === 'failed' && (isMyMugOut(a) || isMyMugIn(a))).length;
+    let t = failed ? failed.toLocaleString('en-GB') + " mug amount" + (failed === 1 ? '' : 's') + " can't be read from attack logs."
+      : 'No missing mug amounts.';
+    if (r) {
+      t += ` Last log check (${fmtAgo(r.at)}) read ${r.read} log entries and filled ${r.filled} of ${r.missing}.`;
+      const smp = Settings.get('logSample', null);
+      if (!r.filled && r.read && smp) {
+        t += ' Example entry: ' + JSON.stringify({ title: smp.details && smp.details.title, data: smp.data }).slice(0, 300);
+      }
+    }
+    $('logInfo').textContent = t;
+  }
+
   function renderRate() {
     const r = Settings.get('rate', 60);
     $('rateLimit').value = r;
@@ -588,6 +665,34 @@
       }
       render();
     });
+
+    $('logKey').value = Settings.get('logKey', '');
+    $('toggleLogKey').addEventListener('click', () => {
+      const i = $('logKey'); const show = i.type === 'password';
+      i.type = show ? 'text' : 'password'; $('toggleLogKey').textContent = show ? 'Hide' : 'Show';
+    });
+    $('saveLogKey').addEventListener('click', async () => {
+      const key = $('logKey').value.trim();
+      const res = $('logKeyResult');
+      if (!key) { Settings.remove('logKey'); res.className = 'hint'; res.textContent = 'Full access key removed.'; return; }
+      if (!/^[A-Za-z0-9]{16}$/.test(key)) { res.className = 'hint err'; res.textContent = 'A Torn API key is 16 letters and numbers.'; return; }
+      Settings.set('logKey', key);
+      res.className = 'hint'; res.textContent = 'Checking…';
+      try {
+        await API.checkLogKey();
+        res.className = 'hint ok'; res.textContent = 'Key can read your personal log. Click Fill old amounts from my log.';
+      } catch (e) {
+        Settings.remove('logKey');
+        res.className = 'hint err';
+        res.textContent = e.code === 16 ? 'This key does not have Full access, so it cannot read your log.' : 'Key check failed: ' + e.message;
+      }
+    });
+    $('fillLogBtn').addEventListener('click', () => runTask('Reading your log', async () => {
+      if (!Settings.get('logKey', '')) throw new Error('Add a Full access key above first');
+      const n = await recoverFromLog();
+      renderLogInfo();
+      if (!state.cancel) { status('Filled ' + n + ' old mug amount' + (n === 1 ? '' : 's') + ' from your log.'); }
+    }));
 
     $('rateLimit').addEventListener('input', e => { Settings.set('rate', +e.target.value); renderRate(); });
     $('exportBtn').addEventListener('click', exportData);

@@ -83,6 +83,22 @@
     </div>
 
     <div class="card">
+      <h2>Old mug amounts (optional)</h2>
+      <p class="hint">Torn deletes detailed attack logs after several months, so older mugs show as unknown.
+        Your personal log still has their amounts, but Torn only lets a <strong>Full</strong> access key read it.
+        If you add one here it is used only to read your mug log entries, and only when some amounts are missing.
+        Torn's API is read-only, so even a Full key can't make changes to your account.</p>
+      <div class="row">
+        <input type="password" id="logKey" placeholder="Full access API key (optional)" autocomplete="off" spellcheck="false">
+        <button class="btn" id="toggleLogKey">Show</button>
+        <button class="btn" id="saveLogKey">Save &amp; check</button>
+      </div>
+      <p class="hint" id="logKeyResult"></p>
+      <div class="row"><button class="btn primary" id="fillLogBtn">Fill old amounts from my log</button></div>
+      <p class="hint" id="logInfo"></p>
+    </div>
+
+    <div class="card">
       <h2>Torn userscript</h2>
       <p class="hint">Adds a mug target panel to Torn profile pages: status, last online, level, open bazaar, job and company stars,
         and your mug history with that player. Needs Tampermonkey. Opening this page with the script installed copies your key

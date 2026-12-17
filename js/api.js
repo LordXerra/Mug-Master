@@ -17,9 +17,9 @@
 
   function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-  async function rawGet(path, params) {
-    const key = MM.Settings.get('apiKey', '');
-    if (!key) throw new ApiError(2, 'No API key set. Add one in Settings.');
+  async function rawGet(path, params, keyName) {
+    const key = MM.Settings.get(keyName || 'apiKey', '');
+    if (!key) throw new ApiError(2, keyName === 'logKey' ? 'No Full access key set.' : 'No API key set. Add one in Settings.');
     const url = new URL(BASE + path);
     Object.entries(params || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) url.searchParams.set(k, v); });
     url.searchParams.set('comment', 'MugMaster');
@@ -32,18 +32,18 @@
   }
 
   /* Queue a call; resolves when it has run. Retries once on rate-limit (code 5). */
-  function get(path, params) {
+  function get(path, params, keyName) {
     const run = async () => {
       const wait = lastCall + interval() - Date.now();
       if (wait > 0) await sleep(wait);
       lastCall = Date.now();
       try {
-        return await rawGet(path, params);
+        return await rawGet(path, params, keyName);
       } catch (e) {
         if (e.code === 5) {          // too many requests - back off and retry once
           await sleep(30000);
           lastCall = Date.now();
-          return rawGet(path, params);
+          return rawGet(path, params, keyName);
         }
         throw e;
       }
@@ -65,6 +65,15 @@
     /* Pass 'at' (a unix time) to get the values as they stood on that day. */
     mugStats(at) {
       return get('/user/personalstats', { stat: 'moneymugged,largestmug', timestamp: at });
+    },
+    /* Proves the Full access key can read the personal log. */
+    checkLogKey() { return get('/user/log', { limit: 1, timestamp: Math.floor(Date.now() / 1000) }, 'logKey'); },
+    /* Every log type Torn has (id + title). */
+    logTypes() { return get('/torn/logtypes'); },
+    /* Your personal log, filtered to the given log type ids. Uses the separate Full access key.
+     * First page: pass 'to'. Following pages: pass the 'nanostamp' cursor from the previous page. */
+    userLog(ids, from, to, nanostamp) {
+      return get('/user/log', { log: ids.join(','), limit: 100, from, to: nanostamp ? undefined : to, nanostamp, timestamp: Math.floor(Date.now() / 1000) }, 'logKey');
     },
     /* Detailed log for a single attack; newest entries first so the mug line is near the top. */
     attackLog(code) {
