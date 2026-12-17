@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.15
+// @version      0.16
 // @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
-// @match        https://www.torn.com/page.php?sid=russianRoulette*
+// @match        https://www.torn.com/page.php*
+// @match        https://www.torn.com/loader.php*
 // @match        https://lordxerra.github.io/Mug-Master/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -23,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.15';
+  const VERSION = '0.16';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -721,6 +722,19 @@
     // the page announces each finished Sync, so new mugs reach Torn without reloading the page
     W.addEventListener('mugmaster:synced', () => { bridgePage(); });
   }
-  else if (/sid=russianRoulette/i.test(location.search)) rouletteLobby();
-  else profilePage();
+  else if (/profiles\.php/i.test(location.pathname)) profilePage();
+  else {
+    // Russian Roulette: go by the address if it says so, otherwise by the page heading
+    const isRR = () => /russian\s*roulette/i.test(location.href) ||
+      [...document.querySelectorAll('h4, h1, h2, .content-title')].some(h => /^\s*russian roulette\s*$/i.test(h.textContent));
+    let started = false;
+    const tryRR = () => { if (!started && isRR()) { started = true; rouletteLobby(); } };
+    tryRR();
+    if (!started) {
+      const obs = new MutationObserver(tryRR);
+      obs.observe(document.body, { childList: true, subtree: true });
+      setTimeout(() => obs.disconnect(), 15000);
+      window.addEventListener('hashchange', tryRR);
+    }
+  }
 })();
