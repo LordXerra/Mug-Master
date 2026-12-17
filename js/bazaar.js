@@ -136,13 +136,15 @@
     if ((s === 'Hospital' || s === 'Jail') && st.until) {
       return `<span class="${cls}">${s}</span> <span class="faction" data-until="${st.until}">${countdown(st.until)}</span>`;
     }
-    return `<span class="${cls}">${U.esc(st.description || s || '?')}</span>`;
+    // keep it short; the full description (e.g. "Traveling to South Africa") is on hover
+    const short = s === 'Traveling' ? 'Travelling' : (s || '?');
+    return `<span class="${cls}" title="${U.esc(st.description || '')}">${U.esc(short)}</span>`;
   }
   function onlineCell(p) {
     if (!p || !p.last_action) return '<span class="faction">–</span>';
     const la = p.last_action;
     const cls = la.status === 'Online' ? 'st-good' : la.status === 'Idle' ? 'st-warn' : 'st-dim';
-    return `<span class="${cls}">${U.esc(la.status)}</span> <span class="faction">${U.esc(la.relative || '')}</span>`;
+    return `<span class="${cls}">${U.esc(la.status)}</span> <span class="faction">${la.timestamp ? U.fmtAgo(la.timestamp) : U.esc(la.relative || '')}</span>`;
   }
   function lifeCell(p) {
     if (!p || !p.life || !p.life.maximum) return '<span class="faction">–</span>';
@@ -174,15 +176,15 @@
       const cls = v <= 2 ? 'ff-easy' : v <= 3.5 ? 'ff-mid' : 'ff-hard';
       badge = `<span class="ff ${cls}" title="FF Scouter fair fight${f.bs_estimate_human ? ' · est. stats ' + U.esc(f.bs_estimate_human) : ''}">${v.toFixed(2)}</span>`;
     } else {
-      badge = `<span class="ff ff-none" title="${c ? 'No FF Scouter estimate for this player' : 'Fetching FF…'}">${c ? '?' : '…'}</span>`;
+      const why = c ? 'No FF Scouter estimate for this player' : bz.ffError ? 'FF Scouter: ' + U.esc(bz.ffError) : 'Fetching FF…';
+      badge = `<span class="ff ff-none" title="${why}">${c ? '?' : bz.ffError ? '!' : '…'}</span>`;
     }
     const p = bz.profiles[s.id] && bz.profiles[s.id].p;
     const lvl = p && p.level ? ` <span class="lvl" title="Level">Lv ${p.level}</span>` : '';
     // name colour: red while in hospital, green while travelling or abroad
     const st = p && p.status && p.status.state;
     const nameCls = st === 'Hospital' ? 'name-hosp' : (st === 'Traveling' || st === 'Abroad') ? 'name-travel' : '';
-    return `<span data-seller="${s.id}"></span>${badge} <a class="${nameCls}" href="${U.profileUrl(s.id)}" target="_blank" rel="noopener">${U.esc(s.name)}</a>` +
-      `${lvl} <span class="faction">[${s.id}]</span>`;
+    return `<span data-seller="${s.id}"></span>${badge} <a class="${nameCls}" href="${U.profileUrl(s.id)}" target="_blank" rel="noopener" title="${U.esc(s.name)} [${s.id}]">${U.esc(s.name)}</a>${lvl}`;
   }
 
   /* After each render, fetch FF for any seller on screen we don't have yet (one call for up to 205). */
@@ -191,6 +193,9 @@
     clearTimeout(ffTimer);
     ffTimer = setTimeout(async () => {
       if (bz.ffBusy) return;
+      // after a rejected key, wait until a different key is saved instead of retrying every render
+      const keyNow = Settings.get('ffKey', '') || Settings.get('apiKey', '');
+      if (bz.ffBadKey && bz.ffBadKey === keyNow) return;
       const ids = [...new Set([...document.querySelectorAll('#tab-bazaar [data-seller]')].map(e => +e.dataset.seller))]
         .filter(id => !bz.ff[id] || now() - bz.ff[id].t > 3600)
         .slice(0, 205);
@@ -200,8 +205,9 @@
         const got = await API.ffStats(ids);
         ids.forEach(id => { bz.ff[id] = { t: now(), f: got[id] || null }; });
         bz.ffError = null;
+        bz.ffBadKey = null;
       } catch (e) {
-        ids.forEach(id => { bz.ff[id] = { t: now(), f: null }; });   // don't retry in a loop
+        bz.ffBadKey = keyNow;                    // retried automatically once the key changes
         bz.ffError = e.message;
         U.status('FF Scouter: ' + e.message + '. Check Settings → FF Scouter key.', 0, true);
       } finally {
@@ -212,7 +218,7 @@
   }
   function actions(id, itemId, watched) {
     return `<span class="actions">
-      <a href="#" data-watch="${id}" data-item="${itemId}" title="${watched ? 'Stop watching' : 'Watch this seller’s stock'}">${watched ? '★ Watching' : '☆ Watch'}</a>
+      <a href="#" data-watch="${id}" data-item="${itemId}" title="${watched ? 'Stop watching' : 'Watch this seller’s stock'}">${watched ? '★' : '☆'}</a>
       <a href="${bazaarUrl(id)}" target="_blank" rel="noopener">Bazaar</a>
       <a href="${U.attackUrl(id)}" target="_blank" rel="noopener">Attack</a></span>`;
   }
@@ -249,7 +255,8 @@
   function selectItem(id) {
     bz.current = id;
     renderChips();
-    guarded(async () => { await listings(id); });
+    // listings, then the top sellers' status straight away
+    guarded(async () => { await listings(id); await lookupCurrent(); });
   }
 
   function topSellers() {
@@ -293,15 +300,15 @@
     }).join('') || `<tr><td colspan="12" class="emp-msg">No sellers left after the filters.</td></tr>`;
   }
 
-  function lookupTop() {
-    guarded(async () => {
-      await listings(bz.current);
-      const n = Settings.get('bzTopN', 10);
-      // look up enough sellers that the filtered top N can still be filled
-      const ids = topSellers().slice(0, n * 2).map(s => s.id).filter(id => !bz.profiles[id] || now() - bz.profiles[id].t > PROFILE_CACHE_SECS);
-      await lookupPlayers(ids.slice(0, n * 2), 'Looking up sellers');
-    });
+  async function lookupCurrent() {
+    if (!bz.current) return;
+    await listings(bz.current);
+    const n = Settings.get('bzTopN', 10);
+    // look up enough sellers that the filtered top N can still be filled
+    const ids = topSellers().slice(0, n * 2).map(s => s.id).filter(id => !bz.profiles[id] || now() - bz.profiles[id].t > PROFILE_CACHE_SECS);
+    await lookupPlayers(ids, 'Looking up sellers');
   }
+  function lookupTop() { guarded(lookupCurrent); }
 
   /* ---------------- watched sellers ---------------- */
   function toggleWatch(id, itemId) {
@@ -447,9 +454,9 @@
       if (c) selectItem(+c.dataset.item);
     });
     $('bzRank').value = Settings.get('bzRank', 'value');
-    $('bzRank').addEventListener('change', e => { Settings.set('bzRank', e.target.value); renderTop(); queueFF(); });
+    $('bzRank').addEventListener('change', e => { Settings.set('bzRank', e.target.value); renderTop(); queueFF(); lookupTop(); });
     $('bzTopN').value = Settings.get('bzTopN', 10);
-    $('bzTopN').addEventListener('change', e => { Settings.set('bzTopN', +e.target.value); renderTop(); queueFF(); });
+    $('bzTopN').addEventListener('change', e => { Settings.set('bzTopN', +e.target.value); renderTop(); queueFF(); lookupTop(); });
     $('bzLookup').addEventListener('click', () => { if (bz.current) lookupTop(); else U.status('Pick an item first.', 0, true); });
     $('bzRefresh').addEventListener('click', () => { if (bz.current) guarded(() => listings(bz.current, true)); });
 

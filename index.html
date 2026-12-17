@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mug Master</title>
-<link rel="stylesheet" href="css/style.css?v=0.12">
+<link rel="stylesheet" href="css/style.css?v=0.13">
 </head>
 <body>
 <header class="topbar">
@@ -118,14 +118,14 @@
       <label class="inline"><input type="checkbox" id="bzHide-hosp"> Hide hospital / jail</label>
       <label class="inline"><input type="checkbox" id="bzHide-travel"> Hide travelling / abroad</label>
       <label class="inline"><input type="checkbox" id="bzHide-online"> Hide online</label>
-      <button class="btn primary" id="bzLookup">Look up sellers</button>
+      <button class="btn primary" id="bzLookup" title="Sellers are looked up automatically; this refreshes them">Look up again</button>
       <button class="btn" id="bzRefresh" title="Fetch the listings again">Refresh</button>
     </div>
     <p class="footnote" id="bzInfo"></p>
     <div class="table-wrap">
       <table id="bzTop"><thead><tr>
         <th class="num">#</th><th>Seller</th><th class="num">Stock</th><th class="num">Lowest price</th><th class="num">Total value</th>
-        <th class="num">Checked</th><th>Status</th><th>Last online</th><th class="num">Life</th><th class="num">Net worth</th><th>Your mugs</th><th></th>
+        <th class="num">Checked</th><th>Status</th><th>Last online</th><th class="num">Life</th><th class="num">Net worth</th><th>Mugs</th><th></th>
       </tr></thead><tbody></tbody></table>
     </div>
 
@@ -159,6 +159,17 @@
 
   <!-- ===================== SETTINGS ===================== -->
   <section class="panel" id="tab-settings">
+    <div class="card">
+      <h2>Text size</h2>
+      <p class="hint">Makes everything on the page bigger or smaller.</p>
+      <div class="row">
+        <select id="textSize">
+          <option value="1">Normal</option><option value="1.15">Large</option>
+          <option value="1.3">Larger</option><option value="1.45">Largest</option>
+        </select>
+      </div>
+    </div>
+
     <div class="card">
       <h2>Torn API key</h2>
       <p class="hint">Use a key with <strong>Limited</strong> access or higher, because the attack history needs it.
@@ -233,10 +244,10 @@
 
 <footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
 
-<script src="js/db.js?v=0.12"></script>
-<script src="js/api.js?v=0.12"></script>
-<script src="js/app.js?v=0.12"></script>
-<script src="js/companies.js?v=0.12"></script>
-<script src="js/bazaar.js?v=0.12"></script>
+<script src="js/db.js?v=0.13"></script>
+<script src="js/api.js?v=0.13"></script>
+<script src="js/app.js?v=0.13"></script>
+<script src="js/companies.js?v=0.13"></script>
+<script src="js/bazaar.js?v=0.13"></script>
 </body>
 </html>

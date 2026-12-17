@@ -130,7 +130,7 @@
   function laCell(la) {
     if (!la) return '';
     const cls = la.status === 'Online' ? 'st-good' : la.status === 'Idle' ? 'st-warn' : 'st-dim';
-    return `<span class="${cls}">${U.esc(la.status)}</span> <span class="faction">${U.esc(la.relative || '')}</span>`;
+    return `<span class="${cls}">${U.esc(la.status)}</span> <span class="faction">${la.timestamp ? U.fmtAgo(la.timestamp) : U.esc(la.relative || '')}</span>`;
   }
 
   function renderCompanies() {
@@ -264,7 +264,7 @@
       </div>
       <table class="emp-table"><thead><tr>
         <th>Employee</th><th>Position</th><th class="num">In company</th><th>Status</th><th>Last online</th>
-        <th class="num">FF</th><th class="num">Est. stats</th><th>Your mugs</th><th></th>
+        <th class="num">FF</th><th class="num">Est. stats</th><th>Mugs</th><th></th>
       </tr></thead><tbody>${rows || '<tr><td colspan="9" class="emp-msg">Nobody left after the filters.</td></tr>'}</tbody></table>`;
   }
 

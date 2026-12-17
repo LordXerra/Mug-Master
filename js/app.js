@@ -1,11 +1,14 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.12';
+  const VERSION = '0.13';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
   const { DB, Settings, API } = MM;
   const $ = id => document.getElementById(id);
+  // text size first, so the page doesn't jump after loading
+  const applyZoom = z => document.documentElement.style.setProperty('--zoom', z);
+  applyZoom(Settings.get('zoom', 1.15));
   const minOf = (arr, f) => arr.reduce((m, x) => Math.min(m, f(x)), Infinity);
   const maxOf = (arr, f) => arr.reduce((m, x) => Math.max(m, f(x)), -Infinity);
 
@@ -670,6 +673,9 @@
       render();
     });
 
+    $('textSize').value = String(Settings.get('zoom', 1.15));
+    $('textSize').addEventListener('change', e => { Settings.set('zoom', +e.target.value); applyZoom(+e.target.value); });
+
     $('ffKey').value = Settings.get('ffKey', '');
     $('saveFfKey').addEventListener('click', () => {
       const key = $('ffKey').value.trim();
@@ -677,6 +683,7 @@
       if (key && !/^[A-Za-z0-9]{16}$/.test(key)) { res.className = 'hint err'; res.textContent = 'A key is 16 letters and numbers.'; return; }
       if (key) Settings.set('ffKey', key); else Settings.remove('ffKey');
       res.className = 'hint ok'; res.textContent = key ? 'Saved. FF Scouter lookups will use this key.' : 'Cleared. FF Scouter lookups will use your main key.';
+      status('');
     });
 
     $('logKey').value = Settings.get('logKey', '');
