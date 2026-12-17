@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.13
+// @version      0.14
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.13';
+  const VERSION = '0.14';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -386,7 +386,7 @@
         <span class="mm-logo">$</span>
         <div class="mm-title">Mug Master <span class="mm-sub">V${VERSION}${note ? ' · ' + esc(note) : ''}</span></div>
         <div class="mm-btns">
-          <a class="mm-btn mm-attack" href="https://www.torn.com/loader.php?sid=attack&user2ID=${id}">Attack</a>
+          <a class="mm-btn mm-attack" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}">Attack</a>
           <button data-mm="refresh" title="Look this player up again">↻</button>
           <button data-mm="settings" title="API key and speed">⚙</button>
         </div>

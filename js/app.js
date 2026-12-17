@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.13';
+  const VERSION = '0.14';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
@@ -48,8 +48,8 @@
   }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const profileUrl = id => 'https://www.torn.com/profiles.php?XID=' + id;
-  const attackUrl = id => 'https://www.torn.com/loader.php?sid=attack&user2ID=' + id;
-  const logUrl = code => 'https://www.torn.com/loader.php?sid=attackLog&ID=' + code;
+  const attackUrl = id => 'https://www.torn.com/page.php?sid=attack&user2ID=' + id;
+  const logUrl = code => 'https://www.torn.com/page.php?sid=attackLog&ID=' + code;
 
   /* ---------------- status bar ---------------- */
   function status(text, frac, isError) {
