@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.18
+// @version      0.19
 // @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -24,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.18';
+  const VERSION = '0.19';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -519,7 +519,7 @@
    * Adds a line under each waiting game: FF, level, status, last online,
    * life, net worth and your mug history with whoever started it. */
   const RR_CSS = `
-  .mm-rr { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin-top:3px;
+  .mm-rr { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; margin:2px 0 6px; line-height:1.35;
     font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; color:#c9ced4; }
   .mm-rr .mm-ff { font-weight:800; padding:0 5px; border-radius:3px; color:#111; }
   .mm-rr .mm-ff.e { background:#6fbf4a; } .mm-rr .mm-ff.m { background:#e0a94f; } .mm-rr .mm-ff.h { background:#e0574f; }
@@ -612,6 +612,12 @@
           line.className = 'mm-rr';
           line.innerHTML = '<span class="mm-dim">Mug Master…</span>';
           rrSpot(g.row, g.a).appendChild(line);
+          // Torn's lobby rows are a fixed 32px with overflow hidden, which clips the line: let them grow
+          const stopAt = g.row.parentElement && g.row.parentElement.parentElement;
+          for (let el = line.parentElement; el && el !== document.body; el = el.parentElement) {
+            el.style.height = 'auto'; el.style.maxHeight = 'none'; el.style.overflow = 'visible';
+            if (el === stopAt) break;
+          }
           try {
             const d = await lookup(g.id, false);
             const bet = rrBet(g.row);
