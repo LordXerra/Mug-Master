@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.9
+// @version      0.10
 // @description  Mug target panel on Torn profiles: status, last online, level, bazaar, job and company stars, and your mug history with that player.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.9';
+  const VERSION = '0.10';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -223,12 +223,33 @@
       const [p, j, i] = await Promise.all([api(`/user/${id}/profile`), api(`/user/${id}/job`), api(`/user/${id}/icons`)]);
       d = Object.assign({}, p, j, i);
     }
+    d.networth = await networth(id, force);
     // keep the cache small: newest 50 players
     cache[id] = { t: now(), d };
     const keys = Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t);
     keys.slice(50).forEach(k => delete cache[k]);
     store.set('mm_pcache', cache);
     return d;
+  }
+
+  /* Last known net worth (public stat; Torn refreshes it only now and then, so cache it for 6 hours). */
+  async function networth(id, force) {
+    const cache = store.get('mm_nwcache', {});
+    const c = cache[id];
+    if (!force && c && now() - c.t < 6 * 3600) return c.v;
+    let v = null;
+    try {
+      const d = await api(`/user/${id}/personalstats`, { stat: 'networth' });
+      const ps = d.personalstats;
+      const hit = Array.isArray(ps) ? ps.find(x => x.name === 'networth')
+        : (ps && ps.networth && { value: ps.networth.total !== undefined ? ps.networth.total : ps.networth, timestamp: null });
+      if (hit && typeof hit.value === 'number') v = { value: hit.value, ts: hit.timestamp || null };
+    } catch (e) { if (e.code === 2 || e.code === 5) throw e; }
+    cache[id] = { t: now(), v };
+    const keys = Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t);
+    keys.slice(200).forEach(k => delete cache[k]);
+    store.set('mm_nwcache', cache);
+    return v;
   }
 
   /* ---------------- panel ---------------- */
@@ -245,7 +266,7 @@
   #mm-panel button, #mm-panel a.mm-btn { background:#2a2f35; color:#e4e6e9; border:1px solid #3a414a; border-radius:4px;
     padding:2px 8px; font:inherit; font-size:11px; cursor:pointer; text-decoration:none; }
   #mm-panel a.mm-btn.mm-attack { background:#6fbf4a; color:#0d1a07; border-color:#6fbf4a; font-weight:700; }
-  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(5,auto) 1fr; gap:4px 18px; }
+  #mm-panel .mm-grid { display:grid; grid-template-columns:repeat(6,auto) 1fr; gap:4px 18px; }
   #mm-panel .mm-bar { height:3px; background:#2e333a; border-radius:2px; margin-top:2px; overflow:hidden; }
   #mm-panel .mm-bar i { display:block; height:100%; }
   @media (max-width:700px) { #mm-panel .mm-grid { grid-template-columns:repeat(2,1fr); } }
@@ -315,6 +336,17 @@
       <div class="mm-bar"><i style="width:${Math.min(100, pct)}%;background:${colour}"></i></div></div>`;
   }
 
+  /* Negative or tiny net worth usually means little cash worth taking. */
+  function networthCell(nw) {
+    if (!nw) return `<div class="mm-cell"><div class="mm-l">Net worth</div><div class="mm-v mm-dim">?</div></div>`;
+    const v = nw.value;
+    const cls = v < 0 ? 'mm-bad' : v < 10e6 ? 'mm-warn' : '';
+    const txt = (v < 0 ? '−' : '') + compact(Math.abs(v));
+    const age = nw.ts ? ago(nw.ts) : '';
+    return `<div class="mm-cell" title="Last known net worth${age ? ', updated ' + age : ''}. Torn only refreshes this now and then.">
+      <div class="mm-l">Net worth</div><div class="mm-v ${cls}">${txt}${age ? ` <span class="mm-dim">${age}</span>` : ''}</div></div>`;
+  }
+
   let ticker = null;
 
   function render(panel, id, d, note) {
@@ -364,6 +396,7 @@
         <div class="mm-cell"><div class="mm-l">Last online</div><div class="mm-v ${laCls}">${esc(la.status || '?')} <span class="mm-dim">${esc(la.relative || '')}</span></div></div>
         <div class="mm-cell"><div class="mm-l">Level</div><div class="mm-v">${p.level ?? '?'}</div></div>
         ${lifeCell(p.life)}
+        ${networthCell(d.networth)}
         <div class="mm-cell"><div class="mm-l">Bazaar</div><div class="mm-v ${bazaarOpen ? 'mm-good' : 'mm-dim'}">${bazaarOpen ? 'Open' : 'Closed'}</div></div>
         <div class="mm-cell"><div class="mm-l">Job</div><div class="mm-v">${jobTxt}</div></div>
       </div>
