@@ -177,3 +177,9 @@ h3.section { font-size: 14px; margin: 22px 0 10px; color: var(--text); }
 .num-input { width: 80px; background: var(--bg2); border: 1px solid var(--line); color: var(--text); border-radius: var(--radius); padding: 6px 8px; font: inherit; margin: 0 4px; }
 tr.dropped { background: #2a2316; box-shadow: inset 3px 0 0 var(--amber); cursor: pointer; }
 tr.dropped:hover { background: #33291a; }
+
+.ff-none { background: var(--bg3); color: var(--dim); }
+.lvl { font-size: 11px; color: var(--text); background: var(--bg3); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 2px; }
+
+a.name-hosp { color: var(--red); }
+a.name-travel { color: var(--accent); }

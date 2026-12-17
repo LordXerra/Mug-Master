@@ -24,6 +24,9 @@
     busy: false,
     timer: null,
     scan: [],
+    ff: {},                 // playerId -> { t, f }  FF Scouter estimates (f null = none)
+    ffBusy: false,
+    ffError: null,
   };
 
   const watchedItems = () => Settings.get('bzItems', [206]);            // 206 = Xanax
@@ -161,8 +164,51 @@
     return (m.out ? `<span class="money-out">${m.out}× ${U.fmtCompact(m.outTotal)}</span>` : '') +
       (m.inn ? ` <span class="money-in" title="They mugged you">↩ ${m.inn}×</span>` : '');
   }
+  /* FF badge + name + level, so you can judge a seller without opening their profile. */
   function sellerCell(s) {
-    return `<a href="${U.profileUrl(s.id)}" target="_blank" rel="noopener">${U.esc(s.name)}</a> <span class="faction">[${s.id}]</span>`;
+    const c = bz.ff[s.id];
+    const f = c && c.f;
+    let badge;
+    if (f && f.fair_fight != null) {
+      const v = f.fair_fight;
+      const cls = v <= 2 ? 'ff-easy' : v <= 3.5 ? 'ff-mid' : 'ff-hard';
+      badge = `<span class="ff ${cls}" title="FF Scouter fair fight${f.bs_estimate_human ? ' · est. stats ' + U.esc(f.bs_estimate_human) : ''}">${v.toFixed(2)}</span>`;
+    } else {
+      badge = `<span class="ff ff-none" title="${c ? 'No FF Scouter estimate for this player' : 'Fetching FF…'}">${c ? '?' : '…'}</span>`;
+    }
+    const p = bz.profiles[s.id] && bz.profiles[s.id].p;
+    const lvl = p && p.level ? ` <span class="lvl" title="Level">Lv ${p.level}</span>` : '';
+    // name colour: red while in hospital, green while travelling or abroad
+    const st = p && p.status && p.status.state;
+    const nameCls = st === 'Hospital' ? 'name-hosp' : (st === 'Traveling' || st === 'Abroad') ? 'name-travel' : '';
+    return `<span data-seller="${s.id}"></span>${badge} <a class="${nameCls}" href="${U.profileUrl(s.id)}" target="_blank" rel="noopener">${U.esc(s.name)}</a>` +
+      `${lvl} <span class="faction">[${s.id}]</span>`;
+  }
+
+  /* After each render, fetch FF for any seller on screen we don't have yet (one call for up to 205). */
+  let ffTimer = null;
+  function queueFF() {
+    clearTimeout(ffTimer);
+    ffTimer = setTimeout(async () => {
+      if (bz.ffBusy) return;
+      const ids = [...new Set([...document.querySelectorAll('#tab-bazaar [data-seller]')].map(e => +e.dataset.seller))]
+        .filter(id => !bz.ff[id] || now() - bz.ff[id].t > 3600)
+        .slice(0, 205);
+      if (!ids.length) return;
+      bz.ffBusy = true;
+      try {
+        const got = await API.ffStats(ids);
+        ids.forEach(id => { bz.ff[id] = { t: now(), f: got[id] || null }; });
+        bz.ffError = null;
+      } catch (e) {
+        ids.forEach(id => { bz.ff[id] = { t: now(), f: null }; });   // don't retry in a loop
+        bz.ffError = e.message;
+        U.status('FF Scouter: ' + e.message + '. Check Settings → FF Scouter key.', 0, true);
+      } finally {
+        bz.ffBusy = false;
+      }
+      renderAll();
+    }, 250);
   }
   function actions(id, itemId, watched) {
     return `<span class="actions">
@@ -382,7 +428,7 @@
     $('bzScanWrap').classList.toggle('hidden', !bz.scan.length);
   }
 
-  function renderAll() { renderChips(); renderTop(); renderWatch(); renderScan(); }
+  function renderAll() { renderChips(); renderTop(); renderWatch(); renderScan(); queueFF(); }
 
   /* ---------------- wiring ---------------- */
   function bind() {
@@ -401,9 +447,9 @@
       if (c) selectItem(+c.dataset.item);
     });
     $('bzRank').value = Settings.get('bzRank', 'value');
-    $('bzRank').addEventListener('change', e => { Settings.set('bzRank', e.target.value); renderTop(); });
+    $('bzRank').addEventListener('change', e => { Settings.set('bzRank', e.target.value); renderTop(); queueFF(); });
     $('bzTopN').value = Settings.get('bzTopN', 10);
-    $('bzTopN').addEventListener('change', e => { Settings.set('bzTopN', +e.target.value); renderTop(); });
+    $('bzTopN').addEventListener('change', e => { Settings.set('bzTopN', +e.target.value); renderTop(); queueFF(); });
     $('bzLookup').addEventListener('click', () => { if (bz.current) lookupTop(); else U.status('Pick an item first.', 0, true); });
     $('bzRefresh').addEventListener('click', () => { if (bz.current) guarded(() => listings(bz.current, true)); });
 

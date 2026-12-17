@@ -1,6 +1,6 @@
 /* Mug Master - main page logic. */
 (function () {
-  const VERSION = '0.11';
+  const VERSION = '0.12';
   // Earlier V0.1 builds could end the history walk early. A new flag name
   // makes those copies check once more for older attacks.
   const HISTORY_FLAG = 'historyComplete3';
