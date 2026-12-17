@@ -4,6 +4,7 @@
 (function () {
   const BASE = 'https://api.torn.com/v2';
   let lastCall = 0;
+  let w3bLast = 0;
   let chain = Promise.resolve();
 
   class ApiError extends Error {
@@ -80,6 +81,40 @@
     /* One page (max 100) of the companies of a type. Torn caches these globally for an hour. */
     companiesOfType(typeId, offset) { return get(`/company/${typeId}/companies`, { limit: 100, offset }); },
     employees(companyId) { return get(`/company/${companyId}/employees`, { timestamp: Math.floor(Date.now() / 1000) }); },
+
+    /* ---- players ---- */
+    /* Status, last online, life etc. for any player. */
+    profile(id) { return get('/user', { id, selections: 'profile', timestamp: Math.floor(Date.now() / 1000) }); },
+    /* Last known net worth: { value, ts } or null. */
+    async networth(id) {
+      const d = await get(`/user/${id}/personalstats`, { stat: 'networth' });
+      const ps = d.personalstats;
+      const hit = Array.isArray(ps) ? ps.find(x => x.name === 'networth') : null;
+      return hit ? { value: hit.value, ts: hit.timestamp || null } : null;
+    },
+
+    /* ---- items ---- */
+    allItems() { return get('/torn/items'); },
+
+    /* TornW3B (weav3r.dev) community bazaar tracker: every bazaar listing of an item, 100 per page.
+     * Separate service, no key needed, own simple spacing so we never hammer it. */
+    async bazaarListings(itemId) {
+      const all = [];
+      let meta = null;
+      for (let page = 1; page <= 30; page++) {
+        const wait = w3bLast + 700 - Date.now();
+        if (wait > 0) await sleep(wait);
+        w3bLast = Date.now();
+        const res = await fetch(`https://weav3r.dev/api/marketplace/${itemId}?page=${page}`);
+        if (!res.ok) throw new ApiError(0, 'TornW3B returned HTTP ' + res.status);
+        const d = await res.json();
+        meta = meta || d;
+        all.push(...(d.listings || []));
+        if (!d.has_more) break;
+      }
+      return { item_id: itemId, item_name: meta && meta.item_name, market_price: meta && meta.market_price,
+        bazaar_average: meta && meta.bazaar_average, generated_at: meta && meta.generated_at, listings: all };
+    },
 
     /* FF Scouter estimates for up to 205 players. Uses the FF Scouter key if set, else the main key.
      * Separate service with its own limits, so it doesn't go through the Torn queue. */

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mug Master</title>
-<link rel="stylesheet" href="css/style.css?v=0.10">
+<link rel="stylesheet" href="css/style.css?v=0.11">
 </head>
 <body>
 <header class="topbar">
@@ -28,7 +28,7 @@
 <nav class="tabs" id="mainTabs">
   <button class="tab active" data-tab="reports">Mugging Reports</button>
   <button class="tab" data-tab="companies">Companies</button>
-  <button class="tab" data-tab="market" disabled title="Coming soon">Item Market <em>soon</em></button>
+  <button class="tab" data-tab="bazaar">Bazaar Sales</button>
   <button class="tab right" data-tab="settings">Settings</button>
 </nav>
 
@@ -93,6 +93,68 @@
       <div class="empty hidden" id="coEmpty"></div>
     </div>
     <p class="footnote" id="coNote"></p>
+  </section>
+
+  <!-- ===================== BAZAAR SALES ===================== -->
+  <section class="panel" id="tab-bazaar">
+    <div class="card full">
+      <div class="card-head"><h2>Items</h2><span class="faction">Bazaar listings from TornW3B (weav3r.dev), a community bazaar tracker.</span></div>
+      <div class="row">
+        <input type="text" id="bzItemSearch" list="bzItemList" placeholder="Add an item, e.g. Xanax" autocomplete="off">
+        <datalist id="bzItemList"></datalist>
+        <button class="btn" id="bzAdd">Add</button>
+      </div>
+      <div class="chips" id="bzChips"></div>
+    </div>
+
+    <h3 class="section">Top sellers</h3>
+    <div class="toolbar">
+      <label class="inline">Rank by
+        <select id="bzRank"><option value="value">Total value</option><option value="qty">Quantity</option></select>
+      </label>
+      <label class="inline">Show
+        <select id="bzTopN"><option value="10">Top 10</option><option value="20">Top 20</option><option value="50">Top 50</option></select>
+      </label>
+      <label class="inline"><input type="checkbox" id="bzHide-hosp"> Hide hospital / jail</label>
+      <label class="inline"><input type="checkbox" id="bzHide-travel"> Hide travelling / abroad</label>
+      <label class="inline"><input type="checkbox" id="bzHide-online"> Hide online</label>
+      <button class="btn primary" id="bzLookup">Look up sellers</button>
+      <button class="btn" id="bzRefresh" title="Fetch the listings again">Refresh</button>
+    </div>
+    <p class="footnote" id="bzInfo"></p>
+    <div class="table-wrap">
+      <table id="bzTop"><thead><tr>
+        <th class="num">#</th><th>Seller</th><th class="num">Stock</th><th class="num">Lowest price</th><th class="num">Total value</th>
+        <th class="num">Checked</th><th>Status</th><th>Last online</th><th class="num">Life</th><th class="num">Net worth</th><th>Your mugs</th><th></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="section">Watched sellers</h3>
+    <div class="toolbar">
+      <button class="btn primary" id="bzRecheck">Re-check now</button>
+      <label class="inline">Auto re-check
+        <select id="bzAuto"><option value="0">Off</option><option value="2">Every 2 min</option><option value="5">Every 5 min</option><option value="10">Every 10 min</option></select>
+      </label>
+      <span class="faction" id="bzWatchNote"></span>
+    </div>
+    <div class="table-wrap hidden" id="bzWatchWrap">
+      <table id="bzWatch"><thead><tr>
+        <th>Seller</th><th>Item</th><th class="num">Stock</th><th>Last sale</th><th>Status</th><th>Last online</th><th class="num">Life</th><th></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="section">Bulk scan</h3>
+    <div class="toolbar">
+      <label class="inline">Bazaar stock worth at least $<input type="number" id="bzMin" min="0" step="10" class="num-input">m</label>
+      <button class="btn primary" id="bzScanBtn">Scan my items</button>
+      <span class="faction" id="bzScanNote"></span>
+    </div>
+    <div class="table-wrap hidden" id="bzScanWrap">
+      <table id="bzScan"><thead><tr>
+        <th>Item</th><th>Seller</th><th class="num">Stock</th><th class="num">Lowest price</th><th class="num">Total value</th>
+        <th>Status</th><th>Last online</th><th class="num">Net worth</th><th></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
   </section>
 
   <!-- ===================== SETTINGS ===================== -->
@@ -171,9 +233,10 @@
 
 <footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
 
-<script src="js/db.js?v=0.10"></script>
-<script src="js/api.js?v=0.10"></script>
-<script src="js/app.js?v=0.10"></script>
-<script src="js/companies.js?v=0.10"></script>
+<script src="js/db.js?v=0.11"></script>
+<script src="js/api.js?v=0.11"></script>
+<script src="js/app.js?v=0.11"></script>
+<script src="js/companies.js?v=0.11"></script>
+<script src="js/bazaar.js?v=0.11"></script>
 </body>
 </html>

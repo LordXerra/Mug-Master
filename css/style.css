@@ -168,3 +168,12 @@ tr.emp-row:hover { background: #15181b; }
 .ff-easy { background: #23361b; color: #8fdc68; } .ff-mid { background: #3a3019; color: #f0c069; } .ff-hard { background: #3d1f1d; color: #f08279; }
 .money-out { color: var(--accent); font-weight: 600; }
 .money-in { color: var(--red); font-weight: 600; }
+
+/* ---------- bazaar sales ---------- */
+h3.section { font-size: 14px; margin: 22px 0 10px; color: var(--text); }
+.chip b { margin-left: 7px; color: var(--dim); font-weight: 700; cursor: pointer; }
+.chip b:hover { color: var(--red); }
+#tab-bazaar .row input[type=text] { flex: 0 1 320px; font-family: inherit; }
+.num-input { width: 80px; background: var(--bg2); border: 1px solid var(--line); color: var(--text); border-radius: var(--radius); padding: 6px 8px; font: inherit; margin: 0 4px; }
+tr.dropped { background: #2a2316; box-shadow: inset 3px 0 0 var(--amber); cursor: pointer; }
+tr.dropped:hover { background: #33291a; }
