@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Mug Master
 // @namespace    https://lordxerra.github.io/Mug-Master/
-// @version      0.19
-// @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history) and mug info beside each Russian Roulette game.
+// @version      0.20
+// @description  Mug target panel on Torn profiles (status, last online, level, life, net worth, bazaar, job, mug history), mug info beside each Russian Roulette game, and a poker table panel that tracks who leaves with chips.
 // @author       Xerra
 // @match        https://www.torn.com/profiles.php*
 // @match        https://www.torn.com/page.php*
@@ -24,7 +24,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.19';
+  const VERSION = '0.20';
   const API = 'https://api.torn.com/v2';
   const PROFILE_CACHE_SECS = 60;        // re-use a player's lookup for a minute
   const SYNC_EVERY_SECS = 60;           // check for new attacks at most once a minute (↻ checks straight away)
@@ -664,6 +664,180 @@
     if (store.get('mm_key', '')) syncAttacks(false).catch(() => {});
   }
 
+  /* ---------------- Poker table ----------------
+   * Chips at the table can't be mugged; they turn back into cash when a player
+   * leaves. This panel lists who's seated (stack, FF, status, net worth, mugs)
+   * and keeps a list of players who left, with the stack they left with. */
+  const PK_CSS = `
+  #mm-poker { position:fixed; right:16px; bottom:16px; width:430px; max-height:70vh; overflow:auto; z-index:99997;
+    background:#1c1f23; color:#e4e6e9; border:1px solid #333a42; border-left:3px solid #6fbf4a; border-radius:6px;
+    box-shadow:0 6px 24px rgba(0,0,0,.5); font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
+  #mm-poker .pk-head { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid #2e333a; position:sticky; top:0; background:#1c1f23; }
+  #mm-poker .pk-head b { font-size:13px; }
+  #mm-poker .pk-head button { margin-left:auto; background:#2a2f35; color:#e4e6e9; border:1px solid #3a414a; border-radius:4px; padding:1px 7px; cursor:pointer; }
+  #mm-poker h5 { margin:6px 10px 2px; font-size:11px; color:#8b929b; text-transform:uppercase; letter-spacing:.4px; }
+  #mm-poker table { width:100%; border-collapse:collapse; }
+  #mm-poker td { padding:3px 6px; border-top:1px solid #262a30; vertical-align:top; white-space:nowrap; }
+  #mm-poker td.r { text-align:right; }
+  #mm-poker a { color:#7fb4ff; text-decoration:none; }
+  #mm-poker a.att { color:#0d1a07; background:#6fbf4a; border-radius:3px; padding:0 5px; font-weight:700; }
+  #mm-poker .mm-ff { font-weight:800; padding:0 4px; border-radius:3px; color:#111; font-size:11px; }
+  #mm-poker .mm-ff.e { background:#6fbf4a; } #mm-poker .mm-ff.m { background:#e0a94f; } #mm-poker .mm-ff.h { background:#e0574f; } #mm-poker .mm-ff.n { background:#4a5058; color:#c9ced4; }
+  #mm-poker .mm-good { color:#6fbf4a; } #mm-poker .mm-bad { color:#e0574f; } #mm-poker .mm-warn { color:#e0a94f; } #mm-poker .mm-dim { color:#8b929b; }
+  #mm-poker tr.pk-new td { background:#1b2618; }
+  #mm-poker .pk-empty { padding:4px 10px 8px; color:#8b929b; }
+  `;
+  const PK_LEFT_KEEP_SECS = 3 * 3600;   // forget leavers after 3 hours
+  const PK_GONE_SECS = 6;               // seat empty this long = they left (ignores redraw flicker)
+
+  function pkMoney(txt) {
+    const m = String(txt || '').match(/\$\s?([\d,]+)/);
+    return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+  }
+  function ffBadge(f) {
+    if (!f) return '<span class="mm-ff n" title="No FF Scouter estimate">?</span>';
+    const c = f.ff <= 2 ? 'e' : f.ff <= 3.5 ? 'm' : 'h';
+    return `<span class="mm-ff ${c}" title="FF Scouter fair fight${f.bs ? ' · est. stats ' + esc(f.bs) : ''}">${f.ff.toFixed(2)}</span>`;
+  }
+  function statusShort(p) {
+    const st = (p && p.status) || {};
+    if (st.state === 'Okay') return '<span class="mm-good">Okay</span>';
+    if ((st.state === 'Hospital' || st.state === 'Jail') && st.until) return `<span class="mm-bad">${esc(st.state === 'Hospital' ? 'Hosp' : 'Jail')} <span data-until="${st.until}">${countdown(st.until)}</span></span>`;
+    return `<span class="mm-warn" title="${esc(st.description || '')}">${esc(st.state || '?')}</span>`;
+  }
+  function nwShort(nw) {
+    if (!nw) return '<span class="mm-dim">?</span>';
+    const v = nw.value;
+    return `<span class="${v < 0 ? 'mm-bad' : v < 10e6 ? 'mm-warn' : 'mm-dim'}" title="Last known net worth">${v < 0 ? '−' : ''}${compact(Math.abs(v))}</span>`;
+  }
+  function mugsShort(id) {
+    const h = historyWith(id);
+    const bits = [];
+    if (h.out.n) bits.push(`<span class="mm-good" title="You mugged them ${h.out.n}×, total ${compact(h.out.total)}, last ${ago(h.out.last)}">${h.out.n}×</span>`);
+    if (h.inn.n) bits.push(`<span class="mm-bad" title="They mugged you ${h.inn.n}×">↩${h.inn.n}</span>`);
+    return bits.join(' ') || '<span class="mm-dim">–</span>';
+  }
+
+  async function pokerTable() {
+    if (!document.getElementById('mm-pk-css')) {
+      const s = document.createElement('style'); s.id = 'mm-pk-css'; s.textContent = PK_CSS; document.head.appendChild(s);
+    }
+    addCss();
+    const shown = () => store.get('mm_pk_shown', true);
+    const me = store.get('mm_me', null);
+    const seated = new Map();     // id -> { name, stack, seen }
+    const info = {};              // id -> { d, ff } lookups for this visit
+    const pending = new Set();
+    let left = store.get('mm_pk_left', []).filter(x => now() - x.at < PK_LEFT_KEEP_SECS);
+
+    const box = document.createElement('div');
+    box.id = 'mm-poker';
+    document.body.appendChild(box);
+
+    const readSeats = () => {
+      const out = new Map();
+      for (const w of document.querySelectorAll('[class*="playerWrapper___"]')) {
+        const a = w.querySelector('a[href*="profiles.php?XID="]');
+        if (!a) continue;
+        const id = parseInt((a.getAttribute('href').match(/XID=(\d+)/) || [])[1], 10);
+        if (!id || (me && me.id === id)) continue;
+        const nameEl = w.querySelector('[class*="name___"]');
+        const stackEl = w.querySelector('[class*="potString___"]');
+        out.set(id, { name: (nameEl ? nameEl.textContent : a.textContent).trim(), stack: stackEl ? pkMoney(stackEl.textContent) : null });
+      }
+      return out;
+    };
+
+    const ensureInfo = async (ids, force) => {
+      const todo = ids.filter(id => force || (!info[id] && !pending.has(id)));
+      if (!todo.length || !store.get('mm_key', '')) return;
+      todo.forEach(id => pending.add(id));
+      const ff = await ffFor(todo);
+      for (const id of todo) {
+        try { info[id] = { d: await lookup(id, force), ff: ff[id] }; }
+        catch (e) { info[id] = { err: e.code === 2 ? 'key rejected' : e.code === 5 ? 'too many calls' : e.message, ff: ff[id] }; }
+        pending.delete(id);
+        render();
+      }
+    };
+
+    const row = (id, name, stack, extra, isNew) => {
+      const i = info[id] || {};
+      const p = i.d && i.d.profile;
+      return `<tr class="${isNew ? 'pk-new' : ''}">
+        <td>${ffBadge(i.ff)} <a href="https://www.torn.com/profiles.php?XID=${id}" target="_blank">${esc(name)}</a>${p && p.level ? ` <span class="mm-dim">Lv ${p.level}</span>` : ''}</td>
+        <td class="r"><b>${stack != null ? compact(stack) : '?'}</b>${extra || ''}</td>
+        <td>${i.err ? `<span class="mm-bad">${esc(i.err)}</span>` : p ? statusShort(p) : '<span class="mm-dim">…</span>'}</td>
+        <td class="r">${i.d ? nwShort(i.d.networth) : ''}</td>
+        <td>${mugsShort(id)}</td>
+        <td><a class="att" href="https://www.torn.com/page.php?sid=attack&user2ID=${id}" target="_blank">Attack</a></td>
+      </tr>`;
+    };
+
+    const render = () => {
+      if (!shown()) { box.style.display = 'none'; return; }
+      box.style.display = '';
+      const seatRows = [...seated.entries()].sort((a, b) => (b[1].stack || 0) - (a[1].stack || 0))
+        .map(([id, s]) => row(id, s.name, s.stack)).join('');
+      const leftRows = left.slice().sort((a, b) => b.at - a.at)
+        .map(x => row(x.id, x.name, x.stack, ` <span class="mm-dim">${ago(x.at)}</span>`, now() - x.at < 120)).join('');
+      box.innerHTML = `<div class="pk-head"><b>Mug Master · Poker</b><span class="mm-dim">stack · status · net worth · mugs</span>
+          <button data-pk="refresh" title="Look everyone up again">↻</button></div>
+        <h5>Left the table (cash on hand now)</h5>
+        ${leftRows ? `<table>${leftRows}</table>` : '<div class="pk-empty">Nobody has left since you opened the table. Players who leave show here with the stack they left with.</div>'}
+        <h5>Seated (${seated.size})</h5>
+        ${seatRows ? `<table>${seatRows}</table>` : '<div class="pk-empty">No players found at this table.</div>'}`;
+    };
+
+    box.addEventListener('click', e => {
+      if (e.target.closest('[data-pk="refresh"]')) ensureInfo([...seated.keys(), ...left.map(x => x.id)], true);
+    });
+
+    // watch the seats: new arrivals get looked up, empty seats become "left"
+    const tick = () => {
+      const cur = readSeats();
+      const t = now();
+      let changed = false;
+      for (const [id, s] of cur) {
+        const old = seated.get(id);
+        if (!old || old.stack !== s.stack || old.name !== s.name) changed = true;
+        seated.set(id, { ...s, seen: t });
+        if (left.some(x => x.id === id)) { left = left.filter(x => x.id !== id); changed = true; }   // came back
+      }
+      for (const [id, s] of [...seated]) {
+        if (cur.has(id) || t - s.seen < PK_GONE_SECS) continue;
+        seated.delete(id);
+        if (s.stack) {
+          left = left.filter(x => x.id !== id);
+          left.push({ id, name: s.name, stack: s.stack, at: t });
+          ensureInfo([id], true);          // fresh status now they've left
+        }
+        changed = true;
+      }
+      left = left.filter(x => t - x.at < PK_LEFT_KEEP_SECS).slice(-30);
+      store.set('mm_pk_left', left);
+      if (changed) { render(); if (shown()) ensureInfo([...seated.keys(), ...left.map(x => x.id)]); }
+    };
+    setInterval(tick, 2000);
+    setInterval(() => box.querySelectorAll('[data-until]').forEach(el => { el.textContent = countdown(+el.dataset.until); }), 1000);
+
+    // MM tab hides / shows the panel
+    const tab = document.createElement('button');
+    tab.id = 'mm-toggle'; tab.textContent = 'MM';
+    document.body.appendChild(tab);
+    const apply = () => {
+      const on = shown();
+      tab.classList.toggle('mm-off', !on);
+      tab.title = on ? 'Hide Mug Master' : 'Show Mug Master';
+      render();
+      if (on) ensureInfo([...seated.keys(), ...left.map(x => x.id)]);
+    };
+    tab.addEventListener('click', () => { store.set('mm_pk_shown', !shown()); apply(); });
+    tick();
+    apply();
+    if (store.get('mm_key', '')) syncAttacks(false).catch(() => {});
+  }
+
   /* ---------------- bridge: Mug Master page -> script ----------------
    * When you open the Mug Master page, copy its mug history (with amounts)
    * and, if the script has none, its API key. */
@@ -737,8 +911,14 @@
     // Russian Roulette: go by the address if it says so, otherwise by the page heading
     const isRR = () => /russian\s*roulette/i.test(location.href) ||
       [...document.querySelectorAll('h4, h1, h2, .content-title')].some(h => /^\s*russian roulette\s*$/i.test(h.textContent));
+    const isPoker = () => /sid=holdem(?!stats)/i.test(location.search) ||
+      [...document.querySelectorAll('h4, h1, h2, .content-title')].some(h => /^\s*poker\s*$/i.test(h.textContent));
     let started = false;
-    const tryRR = () => { if (!started && isRR()) { started = true; rouletteLobby(); } };
+    const tryRR = () => {
+      if (started) return;
+      if (isRR()) { started = true; rouletteLobby(); }
+      else if (isPoker()) { started = true; pokerTable(); }
+    };
     tryRR();
     if (!started) {
       const obs = new MutationObserver(tryRR);

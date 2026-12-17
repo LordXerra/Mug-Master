@@ -188,3 +188,7 @@ a.name-travel { color: var(--accent); }
 
 #tab-bazaar th, #tab-bazaar td { padding-left: 9px; padding-right: 9px; }
 #tab-bazaar .actions a { margin-left: 6px; }
+
+.seats { display: inline-flex; align-items: center; gap: 8px; }
+.seats .bar { width: 90px; height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; }
+.seats .bar i { display: block; height: 100%; background: var(--accent); }

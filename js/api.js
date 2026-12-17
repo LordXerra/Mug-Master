@@ -93,6 +93,9 @@
       return hit ? { value: hit.value, ts: hit.timestamp || null } : null;
     },
 
+    /* ---- poker ---- */
+    pokerTables() { return get('/torn/pokertables', { timestamp: Math.floor(Date.now() / 1000) }); },
+
     /* ---- items ---- */
     allItems() { return get('/torn/items'); },
 

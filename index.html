@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mug Master</title>
-<link rel="stylesheet" href="css/style.css?v=0.19">
+<link rel="stylesheet" href="css/style.css?v=0.20">
 </head>
 <body>
 <header class="topbar">
@@ -29,6 +29,7 @@
   <button class="tab active" data-tab="reports">Mugging Reports</button>
   <button class="tab" data-tab="companies">Companies</button>
   <button class="tab" data-tab="bazaar">Bazaar Sales</button>
+  <button class="tab" data-tab="poker">Poker</button>
   <button class="tab right" data-tab="settings">Settings</button>
 </nav>
 
@@ -157,6 +158,30 @@
     </div>
   </section>
 
+  <!-- ===================== POKER ===================== -->
+  <section class="panel" id="tab-poker">
+    <div class="card full">
+      <div class="card-head"><h2>Poker tables</h2><span class="faction">Live from the Torn API. Torn doesn't say who is seated, only how many.</span></div>
+      <p class="hint">Chips at a poker table aren't on hand, so they can't be mugged. Players become worth hitting when they <b>leave a big table</b>
+        and the chips turn back into cash. Pick a busy, high-stakes table here, then open
+        <a href="https://www.torn.com/page.php?sid=holdem" target="_blank" rel="noopener">Poker on Torn</a>, click <b>Open lobby</b> and choose it.
+        With the Mug Master userscript, the table shows each player's FF, status, net worth and stack, and lists anyone who leaves with chips.</p>
+    </div>
+    <div class="toolbar">
+      <label class="inline"><input type="checkbox" id="pkHideEmpty" checked> Hide empty tables</label>
+      <label class="inline">Big blind at least
+        <select id="pkMinBB"><option value="0">Any</option><option value="1000">$1k</option><option value="10000">$10k</option><option value="100000">$100k</option><option value="1000000">$1m</option></select>
+      </label>
+      <button class="btn" id="pkRefresh">Refresh</button>
+      <span class="faction" id="pkNote"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="pkTable"><thead><tr>
+        <th>Table</th><th class="num">Small blind</th><th class="num">Big blind</th><th>Seats</th><th class="num">Speed</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
   <!-- ===================== SETTINGS ===================== -->
   <section class="panel" id="tab-settings">
     <div class="card">
@@ -244,10 +269,11 @@
 
 <footer class="foot">Mug Master <span id="footVersion"></span> &middot; Data from the Torn API with your own key.</footer>
 
-<script src="js/db.js?v=0.19"></script>
-<script src="js/api.js?v=0.19"></script>
-<script src="js/app.js?v=0.19"></script>
-<script src="js/companies.js?v=0.19"></script>
-<script src="js/bazaar.js?v=0.19"></script>
+<script src="js/db.js?v=0.20"></script>
+<script src="js/api.js?v=0.20"></script>
+<script src="js/app.js?v=0.20"></script>
+<script src="js/companies.js?v=0.20"></script>
+<script src="js/bazaar.js?v=0.20"></script>
+<script src="js/poker.js?v=0.20"></script>
 </body>
 </html>
